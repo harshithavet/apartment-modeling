@@ -16,7 +16,7 @@ function textOf(node: Node, out: string[]) {
 }
 
 /** Finds the name and possible sizes in a page's HTML. Nothing in it runs or loads. */
-export function readProduct(html: string): { name: string; sizes: Size[] } {
+export function readProduct(html: string): { name: string; sizes: Size[]; text: string } {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const structured = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
     try {
@@ -28,18 +28,25 @@ export function readProduct(html: string): { name: string; sizes: Size[] } {
   const out: string[] = [];
   if (doc.body) textOf(doc.body, out);
   const meta = (p: string) => doc.querySelector(`meta[property="${p}"], meta[name="${p}"]`)?.getAttribute("content") ?? "";
-  let sizes = [...structured.flatMap((s) => s.sizes), ...findSizes([meta("description"), meta("og:description"), out.join("")].join("\n"))];
+  let text = [meta("description"), meta("og:description"), out.join("")].join("\n");
+  let sizes = [...structured.flatMap((s) => s.sizes), ...findSizes(text)];
   if (!sizes.length) {
     // Some stores keep the specs only in the data their scripts load from.
     const data = [...doc.querySelectorAll("script:not([src])")].map((s) => s.textContent!).join("\n").slice(0, 3_000_000);
-    sizes = findSizes(data.replace(/\\+u0022|\\+"/gi, "″").replace(/\\+n|<[^>]{0,200}>/g, "\n").replace(/"/g, " "));
+    text = data.replace(/\\+u0022|\\+"/gi, "″").replace(/\\+n|<[^>]{0,200}>/g, "\n").replace(/"/g, " ");
+    sizes = findSizes(text);
   }
   sizes.sort((a, b) => b.score - a.score);
   const named = structured.map((s) => s.name).find(Boolean) ?? (meta("og:title") || doc.querySelector("h1")?.textContent || doc.title);
-  // Names are sometimes HTML-escaped a second time.
-  const name = new DOMParser().parseFromString(named, "text/html").documentElement.textContent!;
   return {
-    name: name.replace(/\s+/g, " ").split(/ [|–—] /)[0].trim().slice(0, 80),
+    name: cleanName(named),
     sizes: sizes.filter((s, i) => sizes.findIndex((o) => o.width === s.width && o.depth === s.depth) === i).slice(0, 6),
+    text,
   };
+}
+
+/** Drops the store's name and undoes a second round of HTML escaping, which stores often leave in. */
+export function cleanName(raw: string): string {
+  const name = new DOMParser().parseFromString(raw, "text/html").documentElement.textContent!;
+  return name.replace(/\s+/g, " ").split(/ [|–—] /)[0].trim().slice(0, 80);
 }

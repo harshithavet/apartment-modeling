@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { apply, blankLayout, ConflictError, parse } from "../core/operations.ts";
+import { apply, blankLayout, ConflictError, mergeLibrary, parse } from "../core/operations.ts";
 import { Layout, type Item } from "../core/schema.ts";
 import { passwordMatches } from "./auth.ts";
 
@@ -45,7 +45,8 @@ export class FloorPlan extends DurableObject<Env> {
     return this.ctx.blockConcurrencyWhile(async () => {
       try {
         const current = await this.layout();
-        const layout = { ...parse(Layout, input), revision: current.revision + 1 };
+        const next = parse(Layout, input);
+        const layout = { ...next, revision: current.revision + 1, library: mergeLibrary(current.library, next.library) };
         await this.ctx.storage.put("before-restore", current);
         await this.save(layout);
         return { ok: true as const, layout };

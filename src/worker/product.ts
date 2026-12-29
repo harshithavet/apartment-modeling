@@ -42,7 +42,7 @@ export async function fetchPage(link: unknown, get: (url: string, init: RequestI
         return { ok: false, status: 502, error };
       };
       if (res.status === 404 || res.status === 410) return refuse("The store says that page doesn't exist.");
-      if (!res.ok || !res.body) return refuse(`This store wouldn't let the app read the page (code ${res.status}).`);
+      if (!res.ok || !res.body) return refuse(`This store blocks apps from reading its pages (code ${res.status}).`);
       if (!res.headers.get("content-type")?.includes("html")) return refuse("That link isn't a web page.");
       let size = 0;
       const cap = new TransformStream<Uint8Array, Uint8Array>({

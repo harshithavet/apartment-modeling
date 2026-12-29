@@ -24,11 +24,20 @@ Everything is read in the browser with [Tesseract](https://github.com/naptha/tes
 
 The browser converts the picture to a JPEG under 2 MB, the most one stored value can hold. The newest five pictures are kept. A downloaded layout file does not include the picture.
 
-## Adding from a store link
 
-Paste a product page link and the app looks for the name, width and depth, then shows them for you to check before adding. Some stores block automated reading. When that happens, paste the dimensions text from the page instead; the app reads it the same way.
+Each room is labeled with its clear wall-to-wall size, worked out from the walls. Turn the labels off with **Show room sizes**.
 
-The Worker only downloads the page (`src/worker/product.ts`). The browser finds the size (`src/core/product.ts`), which keeps the Worker within the free CPU limit.
+## Adding furniture
+
+Pieces can be rectangles, L-shapes, U-shapes, corner pieces with an angled front, or round. Warnings and snapping follow the real outline, so a coffee table can sit inside a sectional. Pieces you import or make yourself are kept in **My furniture** for adding again.
+
+The app tries to read any store link; there is no list of allowed stores. Some stores refuse requests from servers, so there are other ways, under **Link not working?**:
+
+- **Send to floor plan**: a bookmark you click while on a product page. It copies that page's text, name and link into the app, and only runs when clicked.
+- **Read a screenshot** of the dimensions. It is read in your browser.
+- Paste text copied from the page.
+
+When a page lists each piece of a sectional or desk, the shape is worked out from those. Otherwise the inner sizes are typical ones, marked as estimated.
 
 ## Run locally
 

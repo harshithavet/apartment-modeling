@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { Layout, Operation, type Item } from "./schema.ts";
+import { Layout, Operation, type Item, type Piece } from "./schema.ts";
+import { same } from "./shape.ts";
 
 /** The item changed since the caller last saw it. */
 export class ConflictError extends Error {}
@@ -41,7 +42,7 @@ function changeFurniture(l: Layout, op: FurnitureOp): Item {
   const item = l.furniture.find((i) => i.id === op.id);
   if (!item) throw new ConflictError(`no furniture with id "${op.id}"`);
   for (const [k, v] of Object.entries(op.expected ?? {})) {
-    if (item[k as keyof Item] !== v) throw new ConflictError(`${item.label} was changed by someone else (${k})`);
+    if (!same(item[k as keyof Item], v)) throw new ConflictError(`${item.label} was changed by someone else (${k})`);
   }
   if (op.op === "remove") l.furniture.splice(l.furniture.indexOf(item), 1);
   else if (op.op === "update") Object.assign(item, op.changes);
@@ -62,6 +63,21 @@ const must = <T extends { id: string }>(list: T[], id: string): T => {
 /** Applies one operation in place. Returns the id it touched, and the item for furniture. */
 function change(l: Layout, op: Operation): { id?: string; item?: Item } {
   switch (op.op) {
+    case "save-piece": {
+      const library = (l.library ??= []);
+      const known = library.find((p) => same({ ...p, id: "" }, { ...op.piece, id: "" }));
+      if (known) return { id: known.id };
+      const used = new Set(library.map((p) => p.id));
+      let n = 1;
+      while (used.has(`${op.piece.type}-${n}`)) n++;
+      const id = op.piece.id ?? `${op.piece.type}-${n}`;
+      library.push({ ...op.piece, id });
+      return { id };
+    }
+    case "remove-piece":
+      must(l.library ?? [], op.id);
+      l.library = l.library!.filter((p) => p.id !== op.id);
+      return { id: op.id };
     case "add-wall": {
       const id = op.wall.id ?? nextId(l, "wall");
       l.walls.push({ ...op.wall, id });
@@ -98,6 +114,12 @@ function change(l: Layout, op: Operation): { id?: string; item?: Item } {
       return { id: item.id, item };
     }
   }
+}
+
+/** Restoring an older layout must not lose pieces saved since. */
+export function mergeLibrary(current: Piece[] = [], restored: Piece[] = []): Piece[] {
+  const known = new Set(current.map((p) => p.id));
+  return [...current, ...restored.filter((p) => !known.has(p.id))].slice(0, 500);
 }
 
 /** Validates an operation and returns the new layout. The one given is left alone. */

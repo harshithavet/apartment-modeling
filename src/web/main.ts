@@ -1,11 +1,12 @@
-import { bounds, corners, overlaps, warnings } from "../core/geometry.ts";
+import { bounds, collide, parts, warnings } from "../core/geometry.ts";
 import { colorOf, PRESETS } from "../core/presets.ts";
-import type { Item, Layout, Operation } from "../core/schema.ts";
-import { findSizes, presetFor, type Size } from "../core/product.ts";
+import type { Item, Layout, Operation, Piece } from "../core/schema.ts";
+import { same } from "../core/shape.ts";
 import { round, snap } from "./drag.ts";
-import { readProduct } from "./product.ts";
 import { createPlanner } from "./planner.ts";
-import { fmt, renderBackdrop, renderItems, renderStructure } from "./render.ts";
+import { fmt, renderBackdrop, renderItems, renderSizes, renderStructure } from "./render.ts";
+import { createShapeEditor } from "./shape.ts";
+import { createStoreImport } from "./store.ts";
 
 type Changes = Partial<Omit<Item, "id">>;
 type NewItem = Extract<Operation, { op: "add" }>["item"];
@@ -14,6 +15,10 @@ const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelect
 const svg = $<SVGSVGElement>("#plan");
 const inspector = $<HTMLFormElement>("#inspector");
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
+
+const showSizes = $<HTMLInputElement>("#show-sizes");
+showSizes.checked = localStorage.getItem("room-sizes") !== "off";
+showSizes.onchange = () => { localStorage.setItem("room-sizes", showSizes.checked ? "on" : "off"); draw(); };
 
 /** The last saved layout. */
 let server: Layout | null = null;
@@ -92,6 +97,7 @@ function draw() {
   const found = warnings(layout);
   renderBackdrop($("#backdrop"), layout);
   renderStructure($("#structure"), layout);
+  renderSizes($("#sizes"), layout, showSizes.checked);
   renderItems($("#items"), layout, selected, found);
 
   $("#name").textContent = layout.name;
@@ -113,6 +119,7 @@ function draw() {
   inspector.hidden = !item;
   $("#hint").hidden = !!item || planner.active();
   planner.draw();
+  drawLibrary();
   if (item) {
     const switched = inspector.dataset.id !== item.id;
     inspector.dataset.id = item.id;
@@ -122,6 +129,8 @@ function draw() {
       // Never overwrite what someone is typing.
       if (switched || input !== document.activeElement) input.value = v;
     }
+    shapeEditor.set(item, item.shape);
+    $<HTMLButtonElement>("#save-piece").disabled = !!layout.library?.some((p) => same({ ...p, id: "" }, asPiece(item)));
     field(inspector, "floor").checked = item.layer === "floor";
     const link = $<HTMLAnchorElement>("#product");
     link.hidden = !item.url;
@@ -214,7 +223,7 @@ const pick = (item: Item, keys: string[]): Changes => Object.fromEntries(keys.ma
 
 /** Changes fields of one piece. `before` is the item as it was before the edit. */
 async function change(before: Item, changes: Changes) {
-  const keys = Object.keys(changes).filter((k) => changes[k as keyof Changes] !== before[k as keyof Item]);
+  const keys = Object.keys(changes).filter((k) => !same(changes[k as keyof Changes], before[k as keyof Item]));
   if (!keys.length) return sync();
   const next = pick({ ...before, ...changes }, keys);
   const old = pick(before, keys);
@@ -224,6 +233,7 @@ async function change(before: Item, changes: Changes) {
   if (await send({ op: "update", id: before.id, changes: next, expected: old })) {
     // An item without its own color goes back to its type's default color.
     if ("color" in old) old.color ??= colorOf(before);
+    if ("shape" in old) old.shape ??= { kind: "rect" };
     undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }
@@ -241,15 +251,26 @@ async function add(item: Omit<NewItem, "x" | "y">): Promise<boolean> {
   // Nearest free spot to the middle of the view.
   const steps = Array.from({ length: 21 }, (_, k) => (k - 10) * 12);
   const spots = steps.flatMap((dx) => steps.map((dy) => [dx, dy])).sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1]));
-  const others = [...layout.furniture, ...layout.fixtures].filter((o) => o.layer === base.layer).map((o) => corners(o));
+  const others = [...layout.furniture, ...layout.fixtures].filter((o) => o.layer === base.layer).map((o) => parts(o));
   const free = spots.find(([dx, dy]) => {
-    const shape = corners(place(dx, dy));
-    return !others.some((o) => overlaps(shape, o));
+    const shape = parts(place(dx, dy));
+    return !others.some((o) => collide(shape, o));
   }) ?? [0, 0];
   const saved = (await send({ op: "add", item: place(free[0], free[1]) }))?.item;
   if (!saved) return false;
   selected = saved.id;
   undo.push([{ op: "remove", id: saved.id }]);
+  draw();
+  return true;
+}
+
+const asPiece = ({ x: _x, y: _y, rotation: _r, ...rest }: Item): Piece => ({ ...rest, id: "" });
+const savePiece = ({ id: _id, ...piece }: Piece) => send({ op: "save-piece", piece });
+
+/** Adds a new kind of piece and keeps it in My furniture. */
+async function addAndSave(item: Omit<Piece, "id">): Promise<boolean> {
+  if (!(await add(item))) return false;
+  await savePiece({ ...item, id: "" });
   draw();
   return true;
 }
@@ -382,6 +403,14 @@ inspector.addEventListener("change", (e) => {
     : { [input.name]: input.type === "number" ? input.valueAsNumber : input.value };
   void change({ ...item }, value as Changes);
 });
+const shapeEditor = createShapeEditor($("#item-shape"), {
+  desk: () => /desk/i.test(find(selected)?.label ?? ""),
+  onChange: (shape) => { const i = find(inspector.dataset.id ?? null); if (i) void change({ ...i }, { shape }); },
+});
+$("#save-piece").onclick = async () => {
+  const i = find(selected);
+  if (i && (await savePiece(asPiece(i)))) { draw(); toast(`${i.label} is in My furniture.`); }
+};
 $("#rotate").onclick = () => { const i = find(selected); if (i) void rotate(i, 90); };
 $("#remove").onclick = () => { const i = find(selected); if (i) void remove(i); };
 $("#undo").onclick = () => void undoLast();
@@ -425,113 +454,63 @@ upload.addEventListener("change", async () => {
   void listCopies();
 });
 
-$("#presets").append(...PRESETS.map((p) => {
+function pieceButton(p: Pick<Piece, "label" | "width" | "depth"> & { color: string }): HTMLButtonElement {
   const b = document.createElement("button");
   const chip = document.createElement("i");
   const dims = document.createElement("small");
   chip.style.background = p.color;
-  dims.textContent = `${p.width} × ${p.depth}`;
-  b.append(chip, p.label, dims);
+  dims.textContent = `${fmt(p.width)} × ${fmt(p.depth)}`;
+  b.append(chip, Object.assign(document.createElement("span"), { textContent: p.label }), dims);
+  return b;
+}
+
+let drawnLibrary: Piece[] | undefined;
+function drawLibrary() {
+  const list = layout?.library ?? [];
+  if (drawnLibrary && same(drawnLibrary, list)) return;
+  drawnLibrary = structuredClone(list);
+  $("#library").hidden = !list.length;
+  $("#library ul").replaceChildren(...list.map((p) => {
+    const li = document.createElement("li");
+    const b = pieceButton({ ...p, color: colorOf(p) });
+    const { id, ...item } = p;
+    b.onclick = () => void add(item);
+    const x = document.createElement("button");
+    x.className = "forget";
+    x.textContent = "✕";
+    x.setAttribute("aria-label", `Remove ${p.label} from My furniture`);
+    x.onclick = async () => {
+      if (!(await send({ op: "remove-piece", id }))) return;
+      undo.push([{ op: "save-piece", piece: p }]);
+      draw();
+    };
+    li.append(b, x);
+    return li;
+  }));
+}
+
+$("#presets").append(...PRESETS.map((p) => {
+  const b = pieceButton(p);
   const { color: _default, ...item } = p;
   b.onclick = () => void add(item);
   return b;
 }));
 
-// ---------- store links ----------
-const linkForm = $<HTMLFormElement>("#link-form");
-const found = $<HTMLFormElement>("#found");
-const paste = $<HTMLTextAreaElement>("#paste textarea");
-const status = $("#link-status");
-let sizes: Size[] = [];
-let productUrl: string | undefined;
-
-const say = (text: string) => { status.textContent = text; status.hidden = !text; };
-const describe = (s: Size) => `${fmt(s.width)} W × ${fmt(s.depth)} D${s.height ? ` × ${fmt(s.height)} H` : ""}`;
-
-function useSize(s?: Size) {
-  field(found, "width").value = s ? fmt(s.width) : "";
-  field(found, "depth").value = s ? fmt(s.depth) : "";
-}
-
-function offer(list: Size[]) {
-  sizes = list;
-  const select = $<HTMLSelectElement>("#choices select");
-  select.replaceChildren(...list.map((s, i) => new Option(describe(s), String(i))));
-  $("#choices").hidden = list.length < 2;
-  found.hidden = false;
-  useSize(list[0]);
-}
-$<HTMLSelectElement>("#choices select").onchange = (e) => useSize(sizes[Number((e.target as HTMLSelectElement).value)]);
-
-function resetLink() {
-  linkForm.reset();
-  found.reset();
-  found.hidden = $("#paste").hidden = true;
-  paste.value = "";
-  productUrl = undefined;
-}
-
-linkForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const url = field(linkForm, "url").value.trim();
-  const button = $<HTMLButtonElement>("#find");
-  resetLink();
-  field(linkForm, "url").value = url;
-  button.disabled = true;
-  say("Reading the page…");
-  let problem = "";
-  try {
-    const res = await fetch("/api/product", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
-    if (res.status === 401) location.reload();
-    if (!res.ok) problem = (await res.json()).error;
-    else {
-      const product = readProduct(await res.text());
-      if (product.sizes.length) {
-        offer(product.sizes);
-        field(found, "label").value = product.name;
-        say(`The page says: ${product.sizes[0].source}. Check it before adding.`);
-      } else problem = "The page opened, but no width and depth were found on it.";
-    }
-  } catch {
-    problem = "The page couldn't be read.";
-  }
-  if (/^https:\/\//i.test(url)) productUrl = url;
-  button.disabled = false;
-  if (!problem) return;
-  say(`${problem} Copy the dimensions from the page and paste them below, or type them in.`);
-  $("#paste").hidden = false;
-  offer([]);
-});
-
-paste.addEventListener("input", () => {
-  const list = findSizes(paste.value);
-  offer(list);
-  if (list.length) say(`Read as ${describe(list[0])} inches. Check it before adding.`);
-});
-
-found.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const label = field(found, "label").value.trim();
-  if (!label) return;
-  const preset = presetFor(label);
-  const saved = await add({
-    type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing",
-    width: field(found, "width").valueAsNumber, depth: field(found, "depth").valueAsNumber,
-    ...(productUrl ? { url: productUrl } : {}),
-  });
-  if (!saved) return;
-  resetLink();
-  say(`Added ${label}.`);
-});
+createStoreImport(addAndSave);
 
 const custom = $<HTMLFormElement>("#custom");
+const customSize = () => ({ width: field(custom, "width").valueAsNumber || 0, depth: field(custom, "depth").valueAsNumber || 0 });
+const customShape = createShapeEditor($("#custom-shape"), { desk: () => /desk/i.test(field(custom, "label").value) });
+for (const name of ["width", "depth"]) field(custom, name).addEventListener("input", () => customShape.resize(customSize()));
 custom.addEventListener("submit", (e) => {
   e.preventDefault();
   const label = field(custom, "label").value.trim();
   if (!label) return;
   const type = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "piece";
-  void add({ type, label, width: field(custom, "width").valueAsNumber, depth: field(custom, "depth").valueAsNumber, color: field(custom, "color").value });
+  const shape = customShape.get();
+  void addAndSave({ type, label, layer: "standing", ...customSize(), color: field(custom, "color").value, ...(shape ? { shape } : {}) });
   custom.reset();
+  customShape.set(customSize());
 });
 
 new ResizeObserver(() => applyView()).observe(svg);

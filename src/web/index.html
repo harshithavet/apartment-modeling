@@ -61,23 +61,40 @@
   </aside>
   <aside id="palette">
     <button id="plan-edit">Add floor plan</button>
+    <label class="inline"><input id="show-sizes" type="checkbox"> Show room sizes</label>
+    <section id="library" hidden>
+      <h2>My furniture</h2>
+      <ul></ul>
+    </section>
     <h2>Add furniture</h2>
     <div id="presets"></div>
     <section id="from-link">
-      <h2>Add from a store link</h2>
+      <h2>Add from a store</h2>
       <form id="link-form">
         <label>Product page link <input name="url" type="url" required placeholder="https://"></label>
         <button class="primary" id="find">Find its size</button>
       </form>
       <p id="link-status" role="status" hidden></p>
-      <label id="paste" hidden>Or paste the dimensions from the page <textarea rows="3" placeholder="96&quot; W x 40&quot; D x 37&quot; H"></textarea></label>
+      <details id="other-ways">
+        <summary>Link not working?</summary>
+        <div>
+          <p><b>On a computer:</b> drag this button to your bookmarks bar. Then click it there on any product page.</p>
+          <a id="bookmark" class="button" draggable="true">Send to floor plan</a>
+          <p><b>From a picture:</b> use a screenshot of the product's dimensions. You can also paste one here.</p>
+          <button type="button" id="shot">Read a screenshot</button>
+          <input id="shot-file" type="file" accept="image/*" aria-label="Screenshot of dimensions" hidden>
+          <label id="paste">Or paste text from the page <textarea rows="3" placeholder="96&quot; W x 40&quot; D x 37&quot; H"></textarea></label>
+        </div>
+      </details>
       <form id="found" hidden>
         <label id="choices">Sizes found <select></select></label>
         <label>Name <input name="label" required maxlength="80"></label>
         <div class="row">
-          <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
-          <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
+          <label>Width (in) <input name="width" type="number" min="0.25" step="any" list="loose" required></label>
+          <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" list="loose" required></label>
         </div>
+        <div id="found-shape"></div>
+        <datalist id="loose"></datalist>
         <button class="primary">Add to plan</button>
       </form>
     </section>
@@ -88,6 +105,7 @@
         <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
         <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
       </div>
+      <div id="custom-shape"></div>
       <label class="inline">Color <input name="color" type="color" value="#2f8fd0"></label>
       <button class="primary">Add piece</button>
     </form>
@@ -101,6 +119,7 @@
       <rect id="grid" fill="url(#fives)"/>
       <g id="backdrop"></g>
       <g id="structure"></g>
+      <g id="sizes"></g>
       <g id="items"></g>
       <g id="overlay"></g>
     </svg>
@@ -116,6 +135,7 @@
         <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
         <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
       </div>
+      <div id="item-shape"></div>
       <div class="row">
         <label>Center X (in) <input name="x" type="number" step="any" required></label>
         <label>Center Y (in) <input name="y" type="number" step="any" required></label>
@@ -128,6 +148,7 @@
         <button type="button" id="rotate">Rotate 90°</button>
         <button type="button" id="remove" class="danger">Delete</button>
       </div>
+      <button type="button" id="save-piece">Save to My furniture</button>
     </form>
     <form id="structure-form" hidden>
       <h2 id="structure-title"></h2>

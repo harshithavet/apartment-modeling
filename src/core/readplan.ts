@@ -4,8 +4,8 @@
  * Everything here is in picture pixels.
  */
 export type Picture = { width: number; height: number; /** 0 is black, 255 is white. */ lum: Uint8Array };
-type Box = { x0: number; y0: number; x1: number; y1: number }; // x1 and y1 are just past the edge
-type Mask = { w: number; h: number; on: Uint8Array };
+export type Box = { x0: number; y0: number; x1: number; y1: number }; // x1 and y1 are just past the edge
+export type Mask = { w: number; h: number; on: Uint8Array };
 
 export type FoundOpening = { type: "door" | "window"; offset: number; width: number; hinge?: "start" | "end"; swing?: "left" | "right" };
 export type FoundWall = { from: [number, number]; to: [number, number]; thickness: number; openings: FoundOpening[] };
@@ -51,7 +51,7 @@ function keepThick(m: Mask, k: number): Mask {
 }
 
 /** Connected areas of pixels with the given value. */
-function areas({ w, h, on }: Mask, value: 0 | 1): { labels: Int32Array; boxes: (Box & { size: number })[] } {
+export function areas({ w, h, on }: Mask, value: 0 | 1): { labels: Int32Array; boxes: (Box & { size: number })[] } {
   const labels = new Int32Array(w * h).fill(-1);
   const boxes: (Box & { size: number })[] = [];
   const stack: number[] = [];
@@ -100,7 +100,7 @@ function mainThickness({ w, h, on }: Mask): number {
   return best;
 }
 
-function biggestRect({ w, h, on }: Mask, value: 0 | 1): Box | null {
+export function biggestRect({ w, h, on }: Mask, value: 0 | 1): Box | null {
   const heights = new Int32Array(w + 1);
   const stack = new Int32Array(w + 2);
   let best: Box | null = null;

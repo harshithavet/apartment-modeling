@@ -2,12 +2,12 @@ import type { Preset } from "./presets.ts";
 import { PRESETS } from "./presets.ts";
 
 /** One size found on a product page, in inches. */
-export type Size = { width: number; depth: number; height?: number; source: string; score: number };
+export type Size = { width: number; depth: number; height?: number; source: string; score: number; round?: boolean };
 
 const NUM = String.raw`\d{1,4}(?:\.\d+)?(?:[ -]\d{1,2}/\d{1,2})?`;
 const UNIT = String.raw`(?:"|inches\b|inch\b|in\b\.?|feet\b|foot\b|ft\b\.?|'|centimeters?\b|cm\b|mm\b)`;
 // 84", 84 in, 5'3", 213 cm, or a bare number.
-const LEN = String.raw`(?:\d{1,2}\s?'\s?${NUM}\s?"|${NUM}\s?${UNIT}|${NUM})(?:\s?\([^()\n]{1,20}\))?`;
+export const LEN = String.raw`(?:\d{1,2}\s?'\s?${NUM}\s?"|${NUM}\s?${UNIT}|${NUM})(?:\s?\([^()\n]{1,20}\))?`;
 const WORD = String.raw`(?:width|wide|depth|deep|height|high|tall|length|long|diameter|diam\b\.?|dia\b\.?)`;
 const LETTER = String.raw`[wdhl](?![a-z0-9])\.?`;
 const HINT = String.raw`(?:\s?\((?:in|inches|cm|w|d|h|l)\.?\))?`;
@@ -21,7 +21,7 @@ const PART = /seat|arm|back|cushion|leg|drawer|shel[fv]|interior|inside|inner|cl
 const BOX = /packag|packed|carton|\bbox|shipping|shipped/i;
 const WHOLE = /overall|dimensions|product|assembled|exterior/i;
 
-const tidy = (s: string) =>
+export const tidyText = (s: string) =>
   s.replace(/\u00a0|\u202f|\t/g, " ").replace(/[“”″〞]|''|’’|′′/g, '"').replace(/[’′‘]/g, "'").replace(/[×✕✖⨯]/g, "x")
     .replace(/½/g, " 1/2").replace(/¼/g, " 1/4").replace(/¾/g, " 3/4").replace(/(\d) {2,}(\d\/\d)/g, "$1 $2")
     .replace(/ +/g, " ").replace(/ ?\n[ \n]*/g, "\n");
@@ -44,7 +44,7 @@ function measure(raw: string): { value: number; unit: Unit | null } {
 }
 
 /** Bare numbers take the unit used beside them, or inches. */
-function inches(raws: string[]): number[] {
+export function inches(raws: string[]): number[] {
   const all = raws.map(measure);
   const shared = all.findLast((m) => m.unit)?.unit ?? "in";
   return all.map((m) => Math.round((m.value / PER_INCH[m.unit ?? shared]) * 100) / 100);
@@ -74,12 +74,12 @@ function size(m: Partial<Record<Axis, number>>, source: string, score: number): 
   const depth = m.d ?? (m.w !== undefined ? m.l : undefined) ?? m.o;
   if (width === undefined || depth === undefined) return null;
   if (![width, depth].every((n) => n >= 3 && n <= 300)) return null;
-  return { width, depth, ...(m.h === undefined ? {} : { height: m.h }), source: source.replace(/\s+/g, " ").trim(), score };
+  return { width, depth, ...(m.h === undefined ? {} : { height: m.h }), ...(m.w === undefined && m.o !== undefined ? { round: true } : {}), source: source.replace(/\s+/g, " ").trim(), score };
 }
 
 /** Finds product sizes in page text, most likely first. The caller should let a person confirm. */
 export function findSizes(raw: string): Size[] {
-  const text = tidy(raw);
+  const text = tidyText(raw);
   const found: Size[] = [];
 
   type Group = { parts: { axis: Axis; raw: string }[]; start: number; end: number; lead: string; context: string };

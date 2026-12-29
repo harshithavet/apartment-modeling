@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { shapeProblem } from "./shape.ts";
 
 // All lengths are inches. Origin is top-left, x goes right, y goes down.
 const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase letters, digits and hyphens");
@@ -23,6 +24,19 @@ export const Opening = z.strictObject({
   swing: z.enum(["left", "right"]).optional(),
 });
 
+/** `length` runs from the back edge to the front, and is the full depth if left out. */
+const Arm = z.strictObject({ width: size, length: size.optional() });
+
+/** Width and depth stay the overall size. Left and right are as seen facing the front. */
+export const Shape = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("rect") }),
+  /** One side part makes an L, two make a U. `back` is how deep the main part is. */
+  z.strictObject({ kind: z.literal("sectional"), back: size, left: Arm.optional(), right: Arm.optional() }),
+  /** Fits into a corner, with a diagonal front. `side` is how deep the straight ends are. */
+  z.strictObject({ kind: z.literal("corner"), side: z.number().min(0).max(10_000) }),
+  z.strictObject({ kind: z.literal("round") }),
+]);
+
 export const Item = z.strictObject({
   id,
   type: id,
@@ -39,7 +53,11 @@ export const Item = z.strictObject({
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
   /** The product page the item came from. */
   url: z.string().max(4000).regex(/^https:\/\//, "use an https link").optional(),
+  shape: Shape.optional(),
 });
+
+/** A piece kept for adding again later. */
+export const Piece = Item.omit({ x: true, y: true, rotation: true });
 
 /** An uploaded picture of the floor plan, scaled so it can be traced. */
 export const Background = z.strictObject({
@@ -64,6 +82,7 @@ export const Layout = z
     openings: z.array(Opening),
     fixtures: z.array(Item),
     furniture: z.array(Item),
+    library: z.array(Piece).max(500, "My furniture is full; remove something first").optional(),
   })
   .superRefine((l, ctx) => {
     const fail = (message: string) => ctx.addIssue({ code: "custom", message });
@@ -72,6 +91,11 @@ export const Layout = z
       if (seen.has(e.id)) fail(`duplicate id "${e.id}"`);
       seen.add(e.id);
     }
+    for (const i of [...l.fixtures, ...l.furniture, ...(l.library ?? [])]) {
+      const problem = shapeProblem(i);
+      if (problem) fail(`${i.label} ${problem}`);
+    }
+    if (new Set(l.library?.map((p) => p.id)).size !== (l.library?.length ?? 0)) fail("duplicate saved piece");
     for (const w of l.walls) {
       if (w.from[0] === w.to[0] && w.from[1] === w.to[1]) fail(`wall "${w.id}" has no length`);
     }
@@ -104,6 +128,9 @@ export const Operation = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("update"), id: z.string(), changes, expected: changes.optional() }),
   z.strictObject({ op: z.literal("remove"), id: z.string(), expected: changes.optional() }),
+  /** Saving an identical piece again changes nothing. */
+  z.strictObject({ op: z.literal("save-piece"), piece: Piece.partial({ id: true }) }),
+  z.strictObject({ op: z.literal("remove-piece"), id: z.string() }),
   z.strictObject({ op: z.literal("add-wall"), wall: Wall.partial({ id: true }) }),
   z.strictObject({ op: z.literal("update-wall"), id: z.string(), changes: Wall.omit({ id: true }).partial() }),
   /** Also removes the doors and windows on the wall. */
@@ -118,6 +145,8 @@ export const Operation = z.discriminatedUnion("op", [
 
 export type Layout = z.infer<typeof Layout>;
 export type Item = z.infer<typeof Item>;
+export type Piece = z.infer<typeof Piece>;
+export type Shape = z.infer<typeof Shape>;
 export type Wall = z.infer<typeof Wall>;
 export type Background = z.infer<typeof Background>;
 export type Opening = z.infer<typeof Opening>;

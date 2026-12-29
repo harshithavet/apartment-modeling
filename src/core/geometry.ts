@@ -1,4 +1,5 @@
 import type { Item, Layout, Opening, Wall } from "./schema.ts";
+import { localOutline, localParts } from "./shape.ts";
 
 export type Pt = [number, number];
 export type Warning = { kind: "overlap" | "wall" | "door" | "outside"; ids: string[]; message: string };
@@ -6,21 +7,28 @@ export type Warning = { kind: "overlap" | "wall" | "door" | "outside"; ids: stri
 /** Contact shallower than this is touching, not overlapping. */
 const EPS = 0.01;
 
-export function corners(i: Pick<Item, "x" | "y" | "width" | "depth" | "rotation">): Pt[] {
+type Placed = Pick<Item, "x" | "y" | "width" | "depth" | "rotation" | "shape">;
+
+/** Turns points measured from an item's center into plan points. */
+export function place(i: Pick<Item, "x" | "y" | "rotation">, points: Pt[]): Pt[] {
   const a = (i.rotation * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
-  const w = i.width / 2;
-  const d = i.depth / 2;
-  return ([[-w, -d], [w, -d], [w, d], [-w, d]] as Pt[]).map(([x, y]) => [i.x + x * c - y * s, i.y + x * s + y * c]);
+  return points.map(([x, y]) => [i.x + x * c - y * s, i.y + x * s + y * c]);
 }
 
-export function bounds(i: Parameters<typeof corners>[0]) {
-  const p = corners(i);
+export const outline = (i: Placed): Pt[] => place(i, localOutline(i));
+/** The convex pieces of an item. They may overlap one another. */
+export const parts = (i: Placed): Pt[][] => localParts(i).map((p) => place(i, p));
+/** Whether any piece of one overlaps any piece of the other. */
+export const collide = (a: Pt[][], b: Pt[][]) => a.some((p) => b.some((q) => overlaps(p, q)));
+
+export function boxOf(p: Pt[]) {
   const xs = p.map((q) => q[0]);
   const ys = p.map((q) => q[1]);
   return { left: Math.min(...xs), top: Math.min(...ys), right: Math.max(...xs), bottom: Math.max(...ys) };
 }
+export const bounds = (i: Placed) => boxOf(outline(i));
 
 /** Separating axis test for convex polygons. */
 export function overlaps(a: Pt[], b: Pt[]): boolean {
@@ -128,18 +136,18 @@ export function warnings(l: Layout): Warning[] {
     return o.type === "door" && w ? [{ id: o.id, area: doorSwing(o, w) }] : [];
   });
   l.furniture.forEach((i) => {
-    const shape = corners(i);
+    const shape = parts(i);
     if (i.layer === "standing") {
       for (const other of solid.slice(solid.indexOf(i) + 1)) {
-        if (overlaps(shape, corners(other))) {
+        if (collide(shape, parts(other))) {
           out.push({ kind: "overlap", ids: [i.id, other.id], message: `${i.label} overlaps ${other.label}` });
         }
       }
       for (const d of doors) {
-        if (overlaps(shape, d.area)) out.push({ kind: "door", ids: [i.id, d.id], message: `${i.label} blocks ${d.id}` });
+        if (collide(shape, [d.area])) out.push({ kind: "door", ids: [i.id, d.id], message: `${i.label} blocks ${d.id}` });
       }
     }
-    if (walls.some((p) => overlaps(shape, p))) {
+    if (walls.some((p) => collide(shape, [p]))) {
       out.push({ kind: "wall", ids: [i.id], message: `${i.label} runs into a wall` });
     }
     if (l.rooms.length && !roomOf(l, i)) {
