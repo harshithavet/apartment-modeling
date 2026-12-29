@@ -4,7 +4,7 @@ An apartment layout model that allows people to place furniture into a scaled fl
 
 ## Measurements
 - All dimensions are in inches. Convert other units.
-- An item's `x` and `y` mark the middle point of the item, not the corner.
+- An item's `x` and `y` mark the middle of its overall width and depth, not the corner. For L-shapes, that point can be empty space.
 
 ## Making changes
 - Every change must go through `FloorPlan.edit()` so that it gets checked for impossible values.
