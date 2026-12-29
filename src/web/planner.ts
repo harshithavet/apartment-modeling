@@ -1,7 +1,8 @@
 import { axis, structureAt, wallSlab, type Pt } from "../core/geometry.ts";
 import type { Background, Layout, Opening, Operation, Wall } from "../core/schema.ts";
 import { round } from "./drag.ts";
-import { toPicture } from "./picture.ts";
+import { autoPlan, type AutoPlan } from "./autoplan.ts";
+import { openPicture, toJpeg } from "./picture.ts";
 import { el, fmt, poly } from "./render.ts";
 import { snapCorner } from "./trace.ts";
 
@@ -200,6 +201,52 @@ export function createPlanner(host: Host) {
     return host.save({ op: "set-background", background: next }, () => [{ op: "set-background", background: before }]);
   };
 
+  const setPlan = (background: Background | null, walls: Wall[], openings: Opening[]) => {
+    const l = host.layout()!;
+    const before = { background: l.background ?? null, walls: l.walls, openings: l.openings };
+    return host.save({ op: "set-plan", background, walls, openings }, () => [{ op: "set-plan", ...before }]);
+  };
+
+  const say = (text: string) => { $("#plan-result").textContent = text; $("#plan-result").hidden = !text; };
+
+  async function storeImage(blob: Blob): Promise<string | null> {
+    const res = await fetch("/api/plan-image", { method: "POST", headers: { "content-type": "image/jpeg" }, body: blob });
+    if (res.status === 401) { location.reload(); return null; }
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    return body.id;
+  }
+
+  async function applyAuto(auto: AutoPlan, imageId: string): Promise<boolean> {
+    const l = host.layout()!;
+    const used = new Set([...l.furniture, ...l.fixtures, ...l.rooms].map((e) => e.id));
+    const name = (type: string) => {
+      let n = 1;
+      while (used.has(`${type}-${n}`)) n++;
+      used.add(`${type}-${n}`);
+      return `${type}-${n}`;
+    };
+    const walls = auto.walls.map((w) => ({ ...w, id: name("wall") }));
+    const openings = auto.openings.map(({ wall, ...o }) => ({ ...o, id: name(o.type), wallId: walls[wall].id }));
+    return (await setPlan({ ...auto.background, imageId, opacity: 0.6 }, walls, openings)) !== null;
+  }
+
+  function describe(auto: AutoPlan): string {
+    const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+    const kinds = (type: string) => auto.openings.filter((o) => o.type === type).length;
+    const size = `${feet(Math.round(auto.size.width))} × ${feet(Math.round(auto.size.height))}`;
+    const from = {
+      area: `The scale comes from the printed ${auto.printedArea?.toLocaleString("en-US")} sq ft`,
+      sizes: "The scale comes from the printed room sizes",
+      doors: "No measurements could be used, so the scale is only a guess from the door widths. Set it below",
+      none: "No measurements could be read. Mark a length you know to set the scale",
+    }[auto.scale];
+    return `Found ${count(auto.walls.length, "wall piece")}, ${count(kinds("door"), "door")} and ${count(kinds("window"), "window")}. ${from}.` +
+      (auto.scale === "none" ? "" : ` The unit measures ${size} outside.`) +
+      (auto.closed ? "" : " The outer walls have a gap, so look for missing pieces.") +
+      (auto.scale === "none" ? "" : " Check one length you know before relying on it.");
+  }
+
   // ---------- controls ----------
   $("#plan-edit").onclick = () => { on = true; host.opened(); choose(host.layout()?.walls.length ? "select" : "wall"); };
   $("#plan-done").onclick = () => { on = false; picked = null; choose("select"); };
@@ -211,21 +258,34 @@ export function createPlanner(host: Host) {
     const chosen = file.files?.[0];
     file.value = "";
     if (!chosen) return;
+    const l = host.layout();
+    if (!l || (l.walls.length && !confirm("Replace the current floor plan with this one? Your furniture stays, and you can undo this."))) return;
     const button = $<HTMLButtonElement>("#plan-upload");
     button.disabled = true;
     try {
-      $("#tool-help").textContent = "Preparing your plan…";
-      const { blob, ratio } = await toPicture(chosen);
-      const res = await fetch("/api/plan-image", { method: "POST", headers: { "content-type": "image/jpeg" }, body: blob });
-      if (res.status === 401) return location.reload();
-      const body = await res.json();
-      if (!res.ok) throw new Error(body.error);
-      // A placeholder size of 40 feet, until the scale is set.
-      const [width, height] = ratio >= 1 ? [480, round(480 / ratio)] : [round(480 * ratio), 480];
-      if ((await setBackground({ imageId: body.id, x: 0, y: 0, width, height, opacity: 0.6 })) === null) return;
-      host.fit();
-      choose("scale");
+      say("Opening your plan…");
+      const picture = await openPicture(chosen);
+      say("Finding the walls and reading the measurements. This can take up to a minute…");
+      await new Promise((r) => setTimeout(r, 50)); // lets the message appear first
+      const auto = await autoPlan(picture);
+      const imageId = await storeImage(await toJpeg(picture, auto?.crop));
+      if (!imageId) return;
+      if (auto) {
+        if (!(await applyAuto(auto, imageId))) return say("");
+        say(describe(auto));
+        host.fit();
+        choose(auto.scale === "doors" || auto.scale === "none" ? "scale" : "select");
+      } else {
+        // A placeholder size of 40 feet, until the scale is set.
+        const ratio = picture.width / picture.height;
+        const [width, height] = ratio >= 1 ? [480, round(480 / ratio)] : [round(480 * ratio), 480];
+        if ((await setPlan({ imageId, x: 0, y: 0, width, height, opacity: 0.6 }, [], [])) === null) return say("");
+        say("The walls couldn't be read from this picture. Set the scale, then trace them.");
+        host.fit();
+        choose("scale");
+      }
     } catch (e) {
+      say("");
       host.toast(e instanceof TypeError ? "The picture couldn't be uploaded. Check your connection." : (e as Error).message);
     } finally {
       button.disabled = false;
@@ -247,11 +307,20 @@ export function createPlanner(host: Host) {
     if (!(real > 0)) return host.toast("Enter the length of the line.");
     const k = real / Math.hypot(q[0] - p[0], q[1] - p[1]);
     if (!Number.isFinite(k) || Math.max(b.width, b.height) * k > 10_000) return host.toast("That would make the plan enormous. Mark the line again.");
-    // The top-left corner stays put, so only the picture changes size, not walls already drawn.
-    if ((await setBackground({ ...b, width: b.width * k, height: b.height * k })) === null) return;
+    // The picture and everything drawn on it grow together from the picture's corner.
+    const l = host.layout()!;
+    const n = (v: number) => Math.round(v * k * 1000) / 1000;
+    const move = ([x, y]: Pt): Pt => [b.x + n(x - b.x), b.y + n(y - b.y)];
+    const saved = await setPlan(
+      { ...b, width: b.width * k, height: b.height * k },
+      l.walls.map((w) => ({ ...w, from: move(w.from), to: move(w.to), thickness: n(w.thickness) })),
+      l.openings.map((o) => ({ ...o, offset: n(o.offset), width: n(o.width) })),
+    );
+    if (saved === null) return;
+    say("");
     scaleForm.reset();
     host.fit();
-    host.toast(`Scale set. The whole picture is ${feet(b.width * k)} wide.`);
+    host.toast(`Scale set. The whole picture is ${feet(b.width * k)} wide. Furniture kept its own size.`);
     choose(host.layout()?.walls.length ? "select" : "wall");
   });
 

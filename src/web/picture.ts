@@ -23,23 +23,29 @@ async function pdfPage(file: File): Promise<HTMLCanvasElement> {
   }
 }
 
-/** Turns an image or PDF into a JPEG small enough to store. */
-export async function toPicture(file: File): Promise<{ blob: Blob; ratio: number }> {
+/** Opens an image or PDF page on a white background. */
+export async function openPicture(file: File): Promise<HTMLCanvasElement> {
   const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
   const source = isPdf ? await pdfPage(file) : await createImageBitmap(file).catch(() => {
     throw new Error("That file can't be opened. Try a PNG, JPG or PDF.");
   });
-  let side = Math.min(MAX_SIDE, Math.max(source.width, source.height));
-  for (let quality = 0.88; ; quality -= 0.12, side *= 0.85) {
-    const k = side / Math.max(source.width, source.height);
-    const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(source.width * k)), height: Math.max(1, Math.round(source.height * k)) });
-    const g = canvas.getContext("2d")!;
-    g.fillStyle = "#fff"; // JPEG has no transparency
-    g.fillRect(0, 0, canvas.width, canvas.height);
-    g.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const k = Math.min(1, MAX_SIDE / Math.max(source.width, source.height));
+  const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(source.width * k)), height: Math.max(1, Math.round(source.height * k)) });
+  const g = canvas.getContext("2d")!;
+  g.fillStyle = "#fff"; // JPEG has no transparency
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  g.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Makes a JPEG of all or part of a picture, small enough to store. */
+export async function toJpeg(source: HTMLCanvasElement, crop = { x: 0, y: 0, width: source.width, height: source.height }): Promise<Blob> {
+  for (let quality = 0.88, k = 1; quality > 0.35; quality -= 0.12, k *= 0.85) {
+    const canvas = Object.assign(document.createElement("canvas"), { width: Math.max(1, Math.round(crop.width * k)), height: Math.max(1, Math.round(crop.height * k)) });
+    canvas.getContext("2d")!.drawImage(source, crop.x, crop.y, crop.width, crop.height, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", quality));
-    if (!blob) throw new Error("That picture couldn't be processed.");
-    if (blob.size <= MAX_BYTES) return { blob, ratio: source.width / source.height };
-    if (quality < 0.4) throw new Error("That picture is too detailed to store. Try a smaller one.");
+    if (!blob) break;
+    if (blob.size <= MAX_BYTES) return blob;
   }
+  throw new Error("That picture couldn't be made small enough to store. Try a smaller one.");
 }

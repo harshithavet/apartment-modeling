@@ -111,6 +111,8 @@ export const Operation = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("add-opening"), opening: Opening.partial({ id: true }) }),
   z.strictObject({ op: z.literal("update-opening"), id: z.string(), changes: Opening.omit({ id: true }).partial() }),
   z.strictObject({ op: z.literal("remove-opening"), id: z.string() }),
+  /** Swaps the picture and everything drawn on it in one step. */
+  z.strictObject({ op: z.literal("set-plan"), background: Background.nullable(), walls: z.array(Wall).max(1000), openings: z.array(Opening).max(1000) }),
   z.strictObject({ op: z.literal("set-background"), background: Background.nullable() }),
 ]);
 

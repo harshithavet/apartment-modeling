@@ -16,7 +16,11 @@ The layout is one JSON document stored in Cloudflare, not in this repository. **
 
 ## Adding your floor plan
 
-Choose **Add floor plan**, upload an image or PDF, and mark one length you know to set the scale. Then trace the walls and add doors and windows. Furniture snaps to walls, and the app warns when a piece hits a wall or blocks a door.
+Choose **Add floor plan** and upload an image, screenshot or PDF. The app finds the walls, doors and windows, and works out the scale from the printed total area or room sizes. If neither can be read, it estimates the scale from the door widths and says so. Check one length you know, and use **Mark a known length** to correct the scale if needed.
+
+This works best on plans with solid dark walls that run level and upright. Folding and double doors are left as open gaps. If the walls can't be read, set the scale and trace them by hand.
+
+Everything is read in the browser with [Tesseract](https://github.com/naptha/tesseract.js), so the plan isn't sent to an outside service. Furniture snaps to walls, and the app warns when a piece hits a wall or blocks a door.
 
 The browser converts the picture to a JPEG under 2 MB, the most one stored value can hold. The newest five pictures are kept. A downloaded layout file does not include the picture.
 

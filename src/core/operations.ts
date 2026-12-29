@@ -85,6 +85,10 @@ function change(l: Layout, op: Operation): { id?: string; item?: Item } {
     case "remove-opening":
       l.openings.splice(l.openings.indexOf(must(l.openings, op.id)), 1);
       return { id: op.id };
+    case "set-plan":
+      l.walls = op.walls;
+      l.openings = op.openings;
+    // falls through
     case "set-background":
       if (op.background) l.background = op.background;
       else delete l.background;

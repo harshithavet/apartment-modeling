@@ -7,13 +7,15 @@
   },
   "scripts": {
     "start": "wrangler dev",
-    "build": "vite build src/web --outDir ../../dist --emptyOutDir",
+    "build": "vite build src/web --outDir ../../dist --emptyOutDir && node scripts/copy-ocr.mjs",
     "deploy": "wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc && tsc -p src/worker"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
     "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

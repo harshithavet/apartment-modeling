@@ -115,7 +115,7 @@ export default {
     if (res.webSocket) return res;
     const out = new Response(res.body, res);
     const { host } = new URL(req.url);
-    out.headers.set("content-security-policy", `default-src 'self'; connect-src 'self' wss://${host}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+    out.headers.set("content-security-policy", `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://${host}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     out.headers.set("x-content-type-options", "nosniff");
     out.headers.set("referrer-policy", "same-origin");
     out.headers.set("x-robots-tag", "noindex");
