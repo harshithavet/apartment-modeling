@@ -24,8 +24,10 @@ function nextId(l: Layout, type: string): string {
   return `${type}-${n}`;
 }
 
-/** Applies one operation to `l` in place and returns the affected item. */
-function change(l: Layout, op: Operation): Item {
+type FurnitureOp = Extract<Operation, { op: "add" | "move" | "update" | "remove" }>;
+
+/** Applies one furniture operation to `l` in place and returns the affected item. */
+function changeFurniture(l: Layout, op: FurnitureOp): Item {
   if (op.op === "add") {
     const item: Item = {
       ...op.item,
@@ -51,11 +53,54 @@ function change(l: Layout, op: Operation): Item {
   return item;
 }
 
+const must = <T extends { id: string }>(list: T[], id: string): T => {
+  const found = list.find((e) => e.id === id);
+  if (!found) throw new ConflictError(`"${id}" was already removed`);
+  return found;
+};
+
+/** Applies one operation in place. Returns the id it touched, and the item for furniture. */
+function change(l: Layout, op: Operation): { id?: string; item?: Item } {
+  switch (op.op) {
+    case "add-wall": {
+      const id = op.wall.id ?? nextId(l, "wall");
+      l.walls.push({ ...op.wall, id });
+      return { id };
+    }
+    case "update-wall":
+      Object.assign(must(l.walls, op.id), op.changes);
+      return { id: op.id };
+    case "remove-wall":
+      l.walls.splice(l.walls.indexOf(must(l.walls, op.id)), 1);
+      l.openings = l.openings.filter((o) => o.wallId !== op.id);
+      return { id: op.id };
+    case "add-opening": {
+      const id = op.opening.id ?? nextId(l, op.opening.type);
+      l.openings.push({ ...op.opening, id });
+      return { id };
+    }
+    case "update-opening":
+      Object.assign(must(l.openings, op.id), op.changes);
+      return { id: op.id };
+    case "remove-opening":
+      l.openings.splice(l.openings.indexOf(must(l.openings, op.id)), 1);
+      return { id: op.id };
+    case "set-background":
+      if (op.background) l.background = op.background;
+      else delete l.background;
+      return {};
+    default: {
+      const item = changeFurniture(l, op);
+      return { id: item.id, item };
+    }
+  }
+}
+
 /** Validates an operation and returns the new layout. The one given is left alone. */
-export function apply(current: Layout, input: unknown): { layout: Layout; item: Item } {
+export function apply(current: Layout, input: unknown): { layout: Layout; id?: string; item?: Item } {
   const op = parse(Operation, input);
   const draft = structuredClone(current);
-  const item = change(draft, op);
+  const touched = change(draft, op);
   draft.revision++;
-  return { layout: parse(Layout, draft), item };
+  return { layout: parse(Layout, draft), ...touched };
 }

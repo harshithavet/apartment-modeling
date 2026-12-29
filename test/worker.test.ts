@@ -84,6 +84,23 @@ it("reports conflicts and bad input", async () => {
   expect((await get("/api/download?backup=layout")).status).toBe(404);
 });
 
+it("stores plan pictures, and only pictures", async () => {
+  const send = (body: Uint8Array<ArrayBuffer>, type = "image/jpeg", as = cookie) =>
+    fetch(`${url}/api/plan-image`, { method: "POST", headers: { cookie: as, "content-type": type }, body });
+  const jpeg = new Uint8Array(1_500_000).fill(7);
+  jpeg.set([0xff, 0xd8]);
+  expect((await send(jpeg, "image/jpeg", "")).status).toBe(401);
+  expect((await send(jpeg, "text/html")).status).toBe(415);
+  expect((await send(new Uint8Array(10))).status).toBe(400);
+  expect((await send(new Uint8Array(2_000_000))).status).toBe(413);
+  const { id } = await (await send(jpeg)).json();
+  const back = await get(`/api/plan-image?id=${id}`);
+  expect(back.headers.get("content-type")).toBe("image/jpeg");
+  expect(new Uint8Array(await back.arrayBuffer())).toEqual(jpeg);
+  expect((await fetch(`${url}/api/plan-image?id=${id}`)).status).toBe(401);
+  expect((await get("/api/plan-image?id=nope")).status).toBe(404);
+});
+
 it("restores a file and keeps the layout it replaced", async () => {
   expect((await post("/api/restore", { nonsense: true })).status).toBe(400);
   const res = await post("/api/restore", { ...blankLayout(), name: "Restored" });

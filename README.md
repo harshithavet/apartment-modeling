@@ -14,6 +14,12 @@ Until step 2 is done, the app only shows a setup message. Everyone who has the l
 
 The layout is one JSON document stored in Cloudflare, not in this repository. **Saved copies** in the app downloads it as `apartment.json`, lists one backup for each day with changes (up to 30), and restores from a file. The backups are in the same place as the layout, so download a copy now and then.
 
+## Adding your floor plan
+
+Choose **Add floor plan**, upload an image or PDF, and mark one length you know to set the scale. Then trace the walls and add doors and windows. Furniture snaps to walls, and the app warns when a piece hits a wall or blocks a door.
+
+The browser converts the picture to a JPEG under 2 MB, the most one stored value can hold. The newest five pictures are kept. A downloaded layout file does not include the picture.
+
 ## Adding from a store link
 
 Paste a product page link and the app looks for the name, width and depth, then shows them for you to check before adding. Some stores block automated reading. When that happens, paste the dimensions text from the page instead; the app reads it the same way.

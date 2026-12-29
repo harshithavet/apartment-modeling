@@ -9,19 +9,31 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 const html = (body: string, status = 200) =>
   new Response(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
 
-/** Reads the body as text, or returns null once it passes `max` bytes. */
-async function readBody(req: Request, max: number): Promise<string | null> {
-  if (!req.body) return "";
-  const decoder = new TextDecoder();
+/** Reads the body, or returns null once it passes `max` bytes. */
+async function readBytes(req: Request, max: number): Promise<Uint8Array | null> {
+  const chunks: Uint8Array[] = [];
   let size = 0;
-  let text = "";
-  for await (const chunk of req.body) {
+  for await (const chunk of req.body ?? []) {
     size += chunk.byteLength;
     if (size > max) return null;
-    text += decoder.decode(chunk, { stream: true });
+    chunks.push(chunk);
   }
-  return text + decoder.decode();
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  return all;
 }
+
+async function readBody(req: Request, max: number): Promise<string | null> {
+  const bytes = await readBytes(req, max);
+  return bytes && new TextDecoder().decode(bytes);
+}
+
+// One stored value can hold 2 MB. The browser shrinks pictures to fit.
+const MAX_IMAGE = 1_900_000;
 
 async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
@@ -62,6 +74,18 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!layout) return json({ error: "no such copy" }, 404);
     return json(layout, 200, { "content-disposition": `attachment; filename="apartment${name ? `-${name}` : ""}.json"` });
   }
+  if (path === "/api/plan-image" && req.method === "POST") {
+    if (req.headers.get("content-type") !== "image/jpeg") return json({ error: "expected a JPEG" }, 415);
+    const bytes = await readBytes(req, MAX_IMAGE);
+    if (!bytes) return json({ error: "too large" }, 413);
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "expected a JPEG" }, 400);
+    return json({ id: await plan.addImage(bytes) });
+  }
+  if (path === "/api/plan-image") {
+    const image = await plan.image(url.searchParams.get("id") ?? "");
+    if (!image) return json({ error: "no such picture" }, 404);
+    return new Response(image as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
+  }
   if ((path === "/api/op" || path === "/api/restore" || path === "/api/product") && req.method === "POST") {
     // Requiring JSON also stops forms on other sites from posting here.
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
@@ -80,7 +104,7 @@ async function handle(req: Request, env: Env): Promise<Response> {
       return new Response(page.body, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
     const saved = path === "/api/op" ? await plan.edit(input) : await plan.replace(input);
-    return saved.ok ? json({ layout: saved.layout, item: saved.item }) : json({ error: saved.error }, saved.status);
+    return saved.ok ? json({ layout: saved.layout, id: saved.id, item: saved.item }) : json({ error: saved.error }, saved.status);
   }
   return json({ error: "not found" }, 404);
 }

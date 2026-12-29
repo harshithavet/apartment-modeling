@@ -41,12 +41,24 @@ export const Item = z.strictObject({
   url: z.string().max(4000).regex(/^https:\/\//, "use an https link").optional(),
 });
 
+/** An uploaded picture of the floor plan, scaled so it can be traced. */
+export const Background = z.strictObject({
+  imageId: z.string().regex(/^\d{13}-[0-9a-f]{8}$/),
+  /** Top-left corner. */
+  x: coord,
+  y: coord,
+  width: size,
+  height: size,
+  opacity: z.number().min(0.05).max(1),
+});
+
 export const Layout = z
   .strictObject({
     schemaVersion: z.literal(1),
     revision: z.number().int().min(0),
     units: z.literal("in"),
     name: z.string(),
+    background: Background.optional(),
     rooms: z.array(Room),
     walls: z.array(Wall),
     openings: z.array(Opening),
@@ -92,10 +104,19 @@ export const Operation = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("update"), id: z.string(), changes, expected: changes.optional() }),
   z.strictObject({ op: z.literal("remove"), id: z.string(), expected: changes.optional() }),
+  z.strictObject({ op: z.literal("add-wall"), wall: Wall.partial({ id: true }) }),
+  z.strictObject({ op: z.literal("update-wall"), id: z.string(), changes: Wall.omit({ id: true }).partial() }),
+  /** Also removes the doors and windows on the wall. */
+  z.strictObject({ op: z.literal("remove-wall"), id: z.string() }),
+  z.strictObject({ op: z.literal("add-opening"), opening: Opening.partial({ id: true }) }),
+  z.strictObject({ op: z.literal("update-opening"), id: z.string(), changes: Opening.omit({ id: true }).partial() }),
+  z.strictObject({ op: z.literal("remove-opening"), id: z.string() }),
+  z.strictObject({ op: z.literal("set-background"), background: Background.nullable() }),
 ]);
 
 export type Layout = z.infer<typeof Layout>;
 export type Item = z.infer<typeof Item>;
 export type Wall = z.infer<typeof Wall>;
+export type Background = z.infer<typeof Background>;
 export type Opening = z.infer<typeof Opening>;
 export type Operation = z.infer<typeof Operation>;

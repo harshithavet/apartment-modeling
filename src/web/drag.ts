@@ -27,6 +27,12 @@ export function snap(l: Layout, item: Item, reach: number): { x: number; y: numb
       if (y === y2 && Math.min(x, x2) < b.right && Math.max(x, x2) > b.left) ys.push(y);
     });
   }
+  for (const w of l.walls) {
+    const [[x1, y1], [x2, y2]] = [w.from, w.to];
+    const t = w.thickness / 2;
+    if (Math.abs(x1 - x2) < 0.01 && Math.min(y1, y2) < b.bottom && Math.max(y1, y2) > b.top) xs.push(x1 - t, x1 + t);
+    if (Math.abs(y1 - y2) < 0.01 && Math.min(x1, x2) < b.right && Math.max(x1, x2) > b.left) ys.push(y1 - t, y1 + t);
+  }
   for (const o of [...l.furniture, ...l.fixtures]) {
     if (o.id === item.id || o.layer === "floor") continue;
     const c = bounds(o);

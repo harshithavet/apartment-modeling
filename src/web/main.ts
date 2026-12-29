@@ -4,7 +4,8 @@ import type { Item, Layout, Operation } from "../core/schema.ts";
 import { findSizes, presetFor, type Size } from "../core/product.ts";
 import { round, snap } from "./drag.ts";
 import { readProduct } from "./product.ts";
-import { fmt, renderItems, renderStructure } from "./render.ts";
+import { createPlanner } from "./planner.ts";
+import { fmt, renderBackdrop, renderItems, renderStructure } from "./render.ts";
 
 type Changes = Partial<Omit<Item, "id">>;
 type NewItem = Extract<Operation, { op: "add" }>["item"];
@@ -23,7 +24,8 @@ let drag: { pointer: number; id: string; start: Item; dx: number; dy: number; mo
 let pan: { pointer: number; x: number; y: number; left: number; top: number; moved: boolean } | null = null;
 let pending = 0;
 let queue: Promise<unknown> = Promise.resolve();
-const undo: Operation[] = [];
+/** Each entry is the operations that reverse one edit. */
+const undo: Operation[][] = [];
 
 // ---------- view ----------
 const view = { x: -24, y: -24, scale: 2.5 }; // scale is pixels per inch
@@ -63,6 +65,8 @@ function fit() {
     const all = [...layout.furniture, ...layout.fixtures].map((i) => bounds(i));
     const pts = [...layout.rooms.flatMap((r) => r.points), ...layout.walls.flatMap((w) => [w.from, w.to])];
     all.push(...pts.map(([x, y]) => ({ left: x, right: x, top: y, bottom: y })));
+    const pic = layout.background;
+    if (pic) all.push({ left: pic.x, top: pic.y, right: pic.x + pic.width, bottom: pic.y + pic.height });
     if (all.length) {
       box = {
         left: Math.min(...all.map((b) => b.left)), top: Math.min(...all.map((b) => b.top)),
@@ -86,12 +90,13 @@ function draw() {
   if (!layout) return;
   if (!find(selected)) selected = null;
   const found = warnings(layout);
+  renderBackdrop($("#backdrop"), layout);
   renderStructure($("#structure"), layout);
   renderItems($("#items"), layout, selected, found);
 
   $("#name").textContent = layout.name;
   $("#count").textContent = layout.furniture.length === 1 ? "1 piece" : `${layout.furniture.length} pieces`;
-  $("#empty").hidden = layout.furniture.length + layout.rooms.length + layout.walls.length > 0;
+  $("#empty").hidden = planner.active() || !!layout.background || layout.furniture.length + layout.rooms.length + layout.walls.length > 0;
   $<HTMLButtonElement>("#undo").disabled = undo.length === 0;
 
   $("#warnings").hidden = found.length === 0;
@@ -106,7 +111,8 @@ function draw() {
 
   const item = find(selected);
   inspector.hidden = !item;
-  $("#hint").hidden = !!item;
+  $("#hint").hidden = !!item || planner.active();
+  planner.draw();
   if (item) {
     const switched = inspector.dataset.id !== item.id;
     inspector.dataset.id = item.id;
@@ -177,8 +183,10 @@ async function reconnect() {
 }
 connect();
 
+type Saved = { layout: Layout; id?: string; item?: Item };
+
 /** Saves one thing at a time, so each sees the result of the one before. */
-function post(path: string, data: unknown): Promise<{ layout: Layout; item?: Item } | null> {
+function post(path: string, data: unknown): Promise<Saved | null> {
   pending++;
   const run = async () => {
     try {
@@ -200,7 +208,7 @@ function post(path: string, data: unknown): Promise<{ layout: Layout; item?: Ite
   queue = result;
   return result;
 }
-const send = async (op: Operation): Promise<Item | null> => (await post("/api/op", op))?.item ?? null;
+const send = (op: Operation) => post("/api/op", op);
 
 const pick = (item: Item, keys: string[]): Changes => Object.fromEntries(keys.map((k) => [k, item[k as keyof Item]]));
 
@@ -216,7 +224,7 @@ async function change(before: Item, changes: Changes) {
   if (await send({ op: "update", id: before.id, changes: next, expected: old })) {
     // An item without its own color goes back to its type's default color.
     if ("color" in old) old.color ??= colorOf(before);
-    undo.push({ op: "update", id: before.id, changes: old, expected: next });
+    undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }
 }
@@ -238,10 +246,10 @@ async function add(item: Omit<NewItem, "x" | "y">): Promise<boolean> {
     const shape = corners(place(dx, dy));
     return !others.some((o) => overlaps(shape, o));
   }) ?? [0, 0];
-  const saved = await send({ op: "add", item: place(free[0], free[1]) });
+  const saved = (await send({ op: "add", item: place(free[0], free[1]) }))?.item;
   if (!saved) return false;
   selected = saved.id;
-  undo.push({ op: "remove", id: saved.id });
+  undo.push([{ op: "remove", id: saved.id }]);
   draw();
   return true;
 }
@@ -249,27 +257,45 @@ async function add(item: Omit<NewItem, "x" | "y">): Promise<boolean> {
 async function remove(item: Item) {
   const { id, ...rest } = item;
   if (await send({ op: "remove", id, expected: rest })) {
-    undo.push({ op: "add", item });
+    undo.push([{ op: "add", item }]);
     draw();
   }
 }
 
 async function undoLast() {
-  const op = undo.pop();
-  if (!op) return;
+  const ops = undo.pop();
+  if (!ops) return;
   draw();
-  await send(op);
+  for (const op of ops) if (!(await send(op))) return;
 }
+
+// ---------- floor plan editor ----------
+const planner = createPlanner({
+  layout: () => layout,
+  scale: () => view.scale,
+  redraw: draw,
+  fit,
+  toast,
+  opened: () => { selected = null; },
+  async save(op, reverse) {
+    const saved = await send(op);
+    if (!saved) return null;
+    undo.push(reverse(saved.id ?? ""));
+    draw();
+    return saved.id ?? "";
+  },
+});
 
 const rotate = (item: Item, by: number) => change({ ...item }, { rotation: (item.rotation + by + 360) % 360 });
 
 // ---------- pointer ----------
+const at = (e: PointerEvent): [number, number] => { const p = toPlan(e); return [p.x, p.y]; };
 const idAt = (e: Event) => (e.target as Element).closest?.(".item:not(.fixture)")?.getAttribute("data-id") ?? null;
 
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || drag || pan) return;
   svg.setPointerCapture(e.pointerId);
-  const item = find(idAt(e));
+  const item = planner.active() ? undefined : find(idAt(e));
   if (item) {
     const p = toPlan(e);
     drag = { pointer: e.pointerId, id: item.id, start: { ...item }, dx: item.x - p.x, dy: item.y - p.y, moved: false };
@@ -282,6 +308,7 @@ svg.addEventListener("pointerdown", (e) => {
 
 svg.addEventListener("pointermove", (e) => {
   // A second finger must not take over the first one's movement.
+  if (planner.active() && !pan) planner.hover(at(e), e.altKey);
   if (e.pointerId !== (drag ?? pan)?.pointer) return;
   if (drag) {
     const item = find(drag.id);
@@ -312,8 +339,11 @@ svg.addEventListener("pointerup", (e) => {
     if (item && moved) void change(start, { x: item.x, y: item.y });
     else sync();
   } else if (pan) {
-    if (!pan.moved) { selected = null; draw(); }
+    const { moved } = pan;
     pan = null;
+    // In the floor plan editor, a tap draws and a drag still pans.
+    if (!moved && planner.active()) planner.tap(at(e), e.altKey);
+    else if (!moved) { selected = null; draw(); }
   }
 });
 svg.addEventListener("pointercancel", (e) => {
@@ -330,6 +360,7 @@ addEventListener("keydown", (e) => {
   if (drag || (e.target as Element).closest("input, select, textarea")) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); void undoLast(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (planner.active()) { if (planner.key(e.key)) e.preventDefault(); return; }
   const item = find(selected);
   if (!item) return;
   const step = e.shiftKey ? 12 : 1;

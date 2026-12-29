@@ -52,12 +52,14 @@ export function inside([x, y]: Pt, poly: Pt[]): boolean {
 
 export const roomOf = (l: Layout, i: Item) => l.rooms.find((r) => inside([i.x, i.y], r.points));
 
-function axis(w: Wall) {
+/** Measures along a wall from its start, and sideways from its centerline. */
+export function axis(w: Pick<Wall, "from" | "to">) {
   const length = Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]);
   const dx = (w.to[0] - w.from[0]) / length;
   const dy = (w.to[1] - w.from[1]) / length;
   const at = (along: number, side = 0): Pt => [w.from[0] + dx * along - dy * side, w.from[1] + dy * along + dx * side];
-  return { length, at };
+  const project = ([x, y]: Pt) => ({ along: (x - w.from[0]) * dx + (y - w.from[1]) * dy, side: (y - w.from[1]) * dx - (x - w.from[0]) * dy });
+  return { length, at, project };
 }
 
 /** Part of a wall between two distances from its start. */
@@ -92,6 +94,29 @@ export function doorSwing(o: Opening, w: Wall): Pt[] {
     return at(hinge + along * o.width * Math.cos(a), side * o.width * Math.sin(a));
   });
   return [at(hinge), ...arc];
+}
+
+/** Squares off the corners where walls meet, which plain slabs would leave notched. */
+export function wallCorners(l: Layout, w: Wall): Pt[][] {
+  const { length } = axis(w);
+  const t = w.thickness / 2;
+  const met = (p: Pt) => l.walls.some((o) => o !== w && [o.from, o.to].some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 0.1));
+  return [...(met(w.from) ? [wallSlab(w, -t, 0)] : []), ...(met(w.to) ? [wallSlab(w, length, length + t)] : [])];
+}
+
+/** The wall, door or window at a point, allowing `reach` inches of slack. */
+export function structureAt(l: Layout, p: Pt, reach: number): { wall: Wall; along: number; opening?: Opening } | null {
+  let best: { wall: Wall; along: number; gap: number } | null = null;
+  for (const wall of l.walls) {
+    const { length, project } = axis(wall);
+    const { along, side } = project(p);
+    const gap = Math.hypot(Math.max(0, Math.abs(side) - wall.thickness / 2), Math.max(0, -along, along - length));
+    if (gap <= reach && (!best || gap < best.gap)) best = { wall, along: Math.min(length, Math.max(0, along)), gap };
+  }
+  if (!best) return null;
+  const { wall, along } = best;
+  const opening = l.openings.find((o) => o.wallId === wall.id && along >= o.offset && along <= o.offset + o.width);
+  return { wall, along, opening };
 }
 
 export function warnings(l: Layout): Warning[] {

@@ -9,9 +9,10 @@ export interface Env {
   PLAN: DurableObjectNamespace<FloorPlan>;
 }
 
-export type Saved = { ok: true; layout: Layout; item?: Item } | { ok: false; status: 400 | 409; error: string };
+export type Saved = { ok: true; layout: Layout; id?: string; item?: Item } | { ok: false; status: 400 | 409; error: string };
 
 const KEEP_BACKUPS = 30;
+const KEEP_IMAGES = 5;
 const FAILURE_WINDOW_MS = 15 * 60_000;
 const MAX_FAILURES = 30;
 
@@ -30,9 +31,9 @@ export class FloorPlan extends DurableObject<Env> {
   async edit(op: unknown): Promise<Saved> {
     return this.ctx.blockConcurrencyWhile(async () => {
       try {
-        const { layout, item } = apply(await this.layout(), op);
+        const { layout, id, item } = apply(await this.layout(), op);
         await this.save(layout);
-        return { ok: true as const, layout, item };
+        return { ok: true as const, layout, id, item };
       } catch (e) {
         return { ok: false as const, status: e instanceof ConflictError ? 409 : 400, error: (e as Error).message };
       }
@@ -66,6 +67,19 @@ export class FloorPlan extends DurableObject<Env> {
     for (const ws of this.ctx.getWebSockets()) {
       try { ws.send(message); } catch { /* already closing */ }
     }
+  }
+
+  /** Keeps a few older pictures too, so undo and saved copies still find theirs. */
+  async addImage(bytes: Uint8Array): Promise<string> {
+    const id = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+    await this.ctx.storage.put(`image:${id}`, bytes);
+    const ids = [...(await this.ctx.storage.list({ prefix: "image:" })).keys()];
+    await this.ctx.storage.delete(ids.slice(0, -KEEP_IMAGES));
+    return id;
+  }
+
+  async image(id: string): Promise<Uint8Array | null> {
+    return (await this.ctx.storage.get<Uint8Array>(`image:${id}`)) ?? null;
   }
 
   /** Newest first. Each is the last version of a day on which something changed. */

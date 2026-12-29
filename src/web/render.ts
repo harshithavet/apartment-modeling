@@ -1,17 +1,17 @@
-import { bounds, doorSwing, wallPieces, wallSlab, type Pt, type Warning } from "../core/geometry.ts";
+import { bounds, doorSwing, wallCorners, wallPieces, wallSlab, type Pt, type Warning } from "../core/geometry.ts";
 import { colorOf } from "../core/presets.ts";
 import type { Item, Layout } from "../core/schema.ts";
 
 type Attrs = Record<string, string | number>;
 
-function el(tag: string, attrs: Attrs, text?: string): SVGElement {
+export function el(tag: string, attrs: Attrs, text?: string): SVGElement {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
   if (text !== undefined) e.textContent = text;
   return e;
 }
 
-const poly = (points: Pt[], cls: string) => el("polygon", { points: points.join(" "), class: cls });
+export const poly = (points: Pt[], cls: string) => el("polygon", { points: points.join(" "), class: cls });
 export const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
 function inkOn(hex: string): string {
@@ -55,9 +55,19 @@ function drawItem(i: Item, cls: string): SVGElement {
   return g;
 }
 
+/** Keeps one image element, so the picture doesn't reload on every redraw. */
+export function renderBackdrop(target: Element, l: Layout) {
+  const b = l.background;
+  if (!b) return target.replaceChildren();
+  const image = target.firstElementChild ?? target.appendChild(el("image", { preserveAspectRatio: "none" }));
+  const href = `/api/plan-image?id=${b.imageId}`;
+  if (image.getAttribute("href") !== href) image.setAttribute("href", href);
+  for (const k of ["x", "y", "width", "height", "opacity"] as const) image.setAttribute(k, String(b[k]));
+}
+
 export function renderStructure(target: Element, l: Layout) {
   const out: SVGElement[] = l.rooms.map((r) => poly(r.points, "room"));
-  for (const w of l.walls) out.push(...wallPieces(l, w).map((p) => poly(p, "wall")));
+  for (const w of l.walls) out.push(...[...wallPieces(l, w), ...wallCorners(l, w)].map((p) => poly(p, "wall")));
   for (const o of l.openings) {
     const w = l.walls.find((w) => w.id === o.wallId)!;
     if (o.type === "window") out.push(poly(wallSlab(w, o.offset, o.offset + o.width), "window"));
