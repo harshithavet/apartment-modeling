@@ -1,0 +1,99 @@
+import { z } from "zod";
+
+// All lengths are inches. Origin is top-left, x goes right, y goes down.
+const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase letters, digits and hyphens");
+const coord = z.number().min(-100_000).max(100_000);
+const size = z.number().positive().max(10_000);
+const point = z.tuple([coord, coord]);
+
+export const Room = z.strictObject({ id, name: z.string(), points: z.array(point).min(3) });
+
+/** Centerline plus thickness. */
+export const Wall = z.strictObject({ id, from: point, to: point, thickness: size });
+
+export const Opening = z.strictObject({
+  id,
+  type: z.enum(["door", "window", "opening"]),
+  wallId: z.string(),
+  /** From the wall's `from` point to the near edge of the opening. */
+  offset: z.number().min(0),
+  width: size,
+  hinge: z.enum(["start", "end"]).optional(),
+  /** Side the door opens to, looking from the wall's `from` to its `to`. */
+  swing: z.enum(["left", "right"]).optional(),
+});
+
+export const Item = z.strictObject({
+  id,
+  type: id,
+  label: z.string().trim().min(1).max(80),
+  width: size,
+  depth: size,
+  /** Center of the item. */
+  x: coord,
+  y: coord,
+  /** Degrees clockwise. */
+  rotation: z.number().min(0).lt(360),
+  /** "floor" is for rugs, which other items may sit on. */
+  layer: z.enum(["standing", "floor"]),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
+});
+
+export const Layout = z
+  .strictObject({
+    schemaVersion: z.literal(1),
+    revision: z.number().int().min(0),
+    units: z.literal("in"),
+    name: z.string(),
+    rooms: z.array(Room),
+    walls: z.array(Wall),
+    openings: z.array(Opening),
+    fixtures: z.array(Item),
+    furniture: z.array(Item),
+  })
+  .superRefine((l, ctx) => {
+    const fail = (message: string) => ctx.addIssue({ code: "custom", message });
+    const seen = new Set<string>();
+    for (const e of [...l.rooms, ...l.walls, ...l.openings, ...l.fixtures, ...l.furniture]) {
+      if (seen.has(e.id)) fail(`duplicate id "${e.id}"`);
+      seen.add(e.id);
+    }
+    for (const w of l.walls) {
+      if (w.from[0] === w.to[0] && w.from[1] === w.to[1]) fail(`wall "${w.id}" has no length`);
+    }
+    for (const o of l.openings) {
+      const w = l.walls.find((w) => w.id === o.wallId);
+      if (!w) {
+        fail(`opening "${o.id}" refers to missing wall "${o.wallId}"`);
+        continue;
+      }
+      const length = Math.hypot(w.to[0] - w.from[0], w.to[1] - w.from[1]);
+      if (o.offset + o.width > length + 0.01) fail(`opening "${o.id}" does not fit on wall "${w.id}"`);
+      if (o.type === "door" && (!o.hinge || !o.swing)) fail(`door "${o.id}" needs hinge and swing`);
+    }
+  });
+
+const changes = Item.omit({ id: true }).partial();
+
+export const Operation = z.discriminatedUnion("op", [
+  z.strictObject({
+    op: z.literal("add"),
+    item: Item.partial({ id: true, rotation: true, layer: true }),
+  }),
+  z.strictObject({
+    op: z.literal("move"),
+    id: z.string(),
+    x: coord.optional(),
+    y: coord.optional(),
+    rotation: z.number().optional(),
+    expected: changes.optional(),
+  }),
+  z.strictObject({ op: z.literal("update"), id: z.string(), changes, expected: changes.optional() }),
+  z.strictObject({ op: z.literal("remove"), id: z.string(), expected: changes.optional() }),
+]);
+
+export type Layout = z.infer<typeof Layout>;
+export type Item = z.infer<typeof Item>;
+export type Wall = z.infer<typeof Wall>;
+export type Opening = z.infer<typeof Opening>;
+export type Operation = z.infer<typeof Operation>;

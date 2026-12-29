@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Floor plan</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header>
+  <h1 id="name">Floor plan</h1>
+  <span id="count"></span>
+  <div class="tools">
+    <button id="undo" disabled>Undo</button>
+    <button id="zoom-out" aria-label="Zoom out">−</button>
+    <button id="zoom-in" aria-label="Zoom in">+</button>
+    <button id="fit">Fit</button>
+  </div>
+</header>
+<p id="file-error" role="alert" hidden></p>
+<main>
+  <aside id="palette">
+    <h2>Add furniture</h2>
+    <div id="presets"></div>
+    <form id="custom">
+      <h2>Custom piece</h2>
+      <label>Name <input name="label" required maxlength="80" placeholder="Piano"></label>
+      <div class="row">
+        <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
+        <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
+      </div>
+      <label class="inline">Color <input name="color" type="color" value="#2f8fd0"></label>
+      <button class="primary">Add piece</button>
+    </form>
+  </aside>
+  <section id="stage">
+    <svg id="plan" aria-label="Floor plan">
+      <defs>
+        <pattern id="feet" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" class="grid"/></pattern>
+        <pattern id="fives" width="60" height="60" patternUnits="userSpaceOnUse"><rect width="60" height="60" fill="url(#feet)"/><path d="M60 0H0V60" class="grid major"/></pattern>
+      </defs>
+      <rect id="grid" fill="url(#fives)"/>
+      <g id="structure"></g>
+      <g id="items"></g>
+    </svg>
+    <p id="empty" hidden>Blank canvas. Pick a piece on the left to place it here.</p>
+    <div id="scale"><span id="scale-text"></span><i id="scale-bar"></i></div>
+    <p id="toast" role="status" hidden></p>
+  </section>
+  <aside id="side">
+    <form id="inspector" hidden>
+      <h2>Selected piece</h2>
+      <label>Name <input name="label" required maxlength="80"></label>
+      <div class="row">
+        <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
+        <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
+      </div>
+      <div class="row">
+        <label>Center X (in) <input name="x" type="number" step="any" required></label>
+        <label>Center Y (in) <input name="y" type="number" step="any" required></label>
+      </div>
+      <label>Rotation (°) <input name="rotation" type="number" min="0" max="359.99" step="any" required></label>
+      <label class="inline">Color <input name="color" type="color"></label>
+      <label class="inline"><input name="floor" type="checkbox"> Lies flat, like a rug</label>
+      <div class="row">
+        <button type="button" id="rotate">Rotate 90°</button>
+        <button type="button" id="remove" class="danger">Delete</button>
+      </div>
+    </form>
+    <p id="hint">Select a piece to edit its size, color or position.</p>
+    <div id="warnings" hidden><h2>Check these</h2><ul></ul></div>
+    <details><summary>Shortcuts</summary>
+      <dl>
+        <dt>R</dt><dd>Rotate 90° (Shift: 15°)</dd>
+        <dt>Arrows</dt><dd>Nudge 1 in (Shift: 12)</dd>
+        <dt>Alt + drag</dt><dd>Turn off snapping</dd>
+        <dt>Delete</dt><dd>Remove piece</dd>
+        <dt>Ctrl/⌘ Z</dt><dd>Undo</dd>
+        <dt>Scroll</dt><dd>Zoom; drag the grid to pan</dd>
+      </dl>
+    </details>
+  </aside>
+</main>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>
