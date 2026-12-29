@@ -17,8 +17,8 @@ let server: State = { seq: -1, layout: null, error: null };
 /** What is on screen: the server's layout plus any edit still in progress. */
 let layout: Layout | null = null;
 let selected: string | null = null;
-let drag: { id: string; start: Item; dx: number; dy: number; moved: boolean } | null = null;
-let pan: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+let drag: { pointer: number; id: string; start: Item; dx: number; dy: number; moved: boolean } | null = null;
+let pan: { pointer: number; x: number; y: number; left: number; top: number; moved: boolean } | null = null;
 let pending = 0;
 let queue: Promise<unknown> = Promise.resolve();
 const undo: Operation[] = [];
@@ -142,9 +142,21 @@ function receive(next: State) {
   if (!framed && layout) { framed = true; fit(); }
 }
 
-const events = new EventSource("/api/events");
-events.onopen = () => (server.seq = -1); // a restarted server counts from zero again
-events.onmessage = (e) => receive(JSON.parse(e.data));
+function connect() {
+  const events = new EventSource("/api/events");
+  events.onopen = () => (server.seq = -1); // a restarted server counts from zero again
+  events.onmessage = (e) => receive(JSON.parse(e.data));
+  events.onerror = () => {
+    // The browser retries dropped connections itself, but gives up after an error response.
+    if (events.readyState === EventSource.CLOSED) setTimeout(reconnect, 3000);
+  };
+}
+async function reconnect() {
+  const res = await fetch("/api/session").catch(() => null);
+  if (res?.status === 401) location.reload(); // shows the sign-in page
+  else connect();
+}
+connect();
 
 /** Sends operations one at a time, so each sees the result of the one before. */
 function send(op: Operation): Promise<Item | null> {
@@ -152,12 +164,13 @@ function send(op: Operation): Promise<Item | null> {
   const run = async () => {
     try {
       const res = await fetch("/api/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
+      if (res.status === 401) location.reload();
       const body = await res.json();
       if (!res.ok) throw new Error(body.error);
       receive(body.state);
       return body.item as Item;
     } catch (e) {
-      toast(`Not saved: ${e instanceof TypeError ? "the floor plan server isn't running" : (e as Error).message}`);
+      toast(`Not saved: ${e instanceof TypeError ? "can't reach the floor plan server" : (e as Error).message}`);
       return null;
     } finally {
       pending--;
@@ -238,15 +251,17 @@ svg.addEventListener("pointerdown", (e) => {
   const item = find(idAt(e));
   if (item) {
     const p = toPlan(e);
-    drag = { id: item.id, start: { ...item }, dx: item.x - p.x, dy: item.y - p.y, moved: false };
+    drag = { pointer: e.pointerId, id: item.id, start: { ...item }, dx: item.x - p.x, dy: item.y - p.y, moved: false };
     selected = item.id;
     draw();
   } else {
-    pan = { x: e.clientX, y: e.clientY, left: view.x, top: view.y, moved: false };
+    pan = { pointer: e.pointerId, x: e.clientX, y: e.clientY, left: view.x, top: view.y, moved: false };
   }
 });
 
 svg.addEventListener("pointermove", (e) => {
+  // A second finger must not take over the first one's movement.
+  if (e.pointerId !== (drag ?? pan)?.pointer) return;
   if (drag) {
     const item = find(drag.id);
     if (!item) return;
@@ -267,7 +282,8 @@ svg.addEventListener("pointermove", (e) => {
   }
 });
 
-svg.addEventListener("pointerup", () => {
+svg.addEventListener("pointerup", (e) => {
+  if (e.pointerId !== (drag ?? pan)?.pointer) return;
   if (drag) {
     const { id, start, moved } = drag;
     const item = find(id);
@@ -279,7 +295,9 @@ svg.addEventListener("pointerup", () => {
     pan = null;
   }
 });
-svg.addEventListener("pointercancel", () => { drag = null; pan = null; sync(); });
+svg.addEventListener("pointercancel", (e) => {
+  if (e.pointerId !== (drag ?? pan)?.pointer) return;
+  drag = null; pan = null; sync(); });
 svg.addEventListener("wheel", (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e); }, { passive: false });
 svg.addEventListener("focusin", (e) => {
   const id = idAt(e);

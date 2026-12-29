@@ -1,0 +1,14 @@
+# Render Blueprint: one small web service with a disk that survives deploys.
+services:
+  - type: web
+    name: floor-plan
+    runtime: docker
+    plan: starter # disks need a paid plan
+    healthCheckPath: /healthz
+    envVars:
+      - key: APP_PASSWORD
+        sync: false # Render asks for it; never commit it
+    disk:
+      name: layout
+      mountPath: /data
+      sizeGB: 1

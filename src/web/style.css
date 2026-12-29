@@ -5,9 +5,10 @@ body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 1
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--accent); color: #fff; }
 h1 { margin: 0; font-size: 18px; }
 h2 { margin: 0 0 8px; font-size: 14px; }
-.tools { margin-left: auto; display: flex; gap: 6px; }
-button { font: inherit; font-weight: 600; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
-button:hover:not(:disabled) { background: #edf1fb; }
+.tools a { text-decoration: none; }
+.tools { flex-wrap: wrap; margin-left: auto; display: flex; gap: 6px; }
+button, .tools a { font: inherit; font-weight: 600; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled), .tools a:hover { background: #edf1fb; }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover { background: #2c3ea6; }
@@ -57,7 +58,11 @@ dl { margin: 8px 0 0; font-size: 12px; } dt { font-weight: 600; } dd { margin: 0
 #toast { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); margin: 0; padding: 9px 14px; max-width: 80%; background: var(--ink); color: #fff; border-radius: 6px; }
 @media (max-width: 860px) {
   body { height: auto; min-height: 100dvh; }
+  header { flex-wrap: wrap; }
+  .tools { margin-left: 0; width: 100%; flex-wrap: nowrap; }
   main { display: flex; flex-direction: column; }
   #stage { order: -1; height: 60dvh; flex: none; }
+  #side { order: 0; } #palette { order: 1; }
+  input { font-size: 16px; } /* smaller text makes iPhones zoom in */
   #palette, #side { border: 0; border-top: 1px solid var(--line); }
 }

@@ -1,0 +1,6 @@
+node_modules
+dist
+backups
+.git
+.env
+apartment.json
