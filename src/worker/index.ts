@@ -1,5 +1,6 @@
 import { loginPage, MIN_PASSWORD, sessionCookie, setupPage, signedIn } from "./auth.ts";
 import type { Env } from "./plan.ts";
+import { fetchPage } from "./product.ts";
 
 export { FloorPlan } from "./plan.ts";
 
@@ -61,16 +62,22 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!layout) return json({ error: "no such copy" }, 404);
     return json(layout, 200, { "content-disposition": `attachment; filename="apartment${name ? `-${name}` : ""}.json"` });
   }
-  if ((path === "/api/op" || path === "/api/restore") && req.method === "POST") {
+  if ((path === "/api/op" || path === "/api/restore" || path === "/api/product") && req.method === "POST") {
     // Requiring JSON also stops forms on other sites from posting here.
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
-    const body = await readBody(req, path === "/api/op" ? 100_000 : 1_000_000);
+    const body = await readBody(req, path === "/api/restore" ? 1_000_000 : 100_000);
     if (body === null) return json({ error: "too large" }, 413);
     let input: unknown;
     try {
       input = JSON.parse(body);
     } catch {
       return json({ error: "that isn't valid JSON" }, 400);
+    }
+    if (path === "/api/product") {
+      const page = await fetchPage((input as { url?: unknown } | null)?.url, (u, init) => fetch(u, init));
+      if (!page.ok) return json({ error: page.error }, page.status);
+      // Plain text, so a store's page can never run as part of this app.
+      return new Response(page.body, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
     }
     const saved = path === "/api/op" ? await plan.edit(input) : await plan.replace(input);
     return saved.ok ? json({ layout: saved.layout, item: saved.item }) : json({ error: saved.error }, saved.status);

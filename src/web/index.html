@@ -22,6 +22,24 @@
   <aside id="palette">
     <h2>Add furniture</h2>
     <div id="presets"></div>
+    <section id="from-link">
+      <h2>Add from a store link</h2>
+      <form id="link-form">
+        <label>Product page link <input name="url" type="url" required placeholder="https://"></label>
+        <button class="primary" id="find">Find its size</button>
+      </form>
+      <p id="link-status" role="status" hidden></p>
+      <label id="paste" hidden>Or paste the dimensions from the page <textarea rows="3" placeholder="96&quot; W x 40&quot; D x 37&quot; H"></textarea></label>
+      <form id="found" hidden>
+        <label id="choices">Sizes found <select></select></label>
+        <label>Name <input name="label" required maxlength="80"></label>
+        <div class="row">
+          <label>Width (in) <input name="width" type="number" min="0.25" step="any" required></label>
+          <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
+        </div>
+        <button class="primary">Add to plan</button>
+      </form>
+    </section>
     <form id="custom">
       <h2>Custom piece</h2>
       <label>Name <input name="label" required maxlength="80" placeholder="Piano"></label>
@@ -61,6 +79,7 @@
       </div>
       <label>Rotation (°) <input name="rotation" type="number" min="0" max="359.99" step="any" required></label>
       <label class="inline">Color <input name="color" type="color"></label>
+      <a id="product" target="_blank" rel="noopener noreferrer" hidden>Open product page</a>
       <label class="inline"><input name="floor" type="checkbox"> Lies flat, like a rug</label>
       <div class="row">
         <button type="button" id="rotate">Rotate 90°</button>

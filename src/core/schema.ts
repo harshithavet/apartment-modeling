@@ -37,6 +37,8 @@ export const Item = z.strictObject({
   /** "floor" is for rugs, which other items may sit on. */
   layer: z.enum(["standing", "floor"]),
   color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
+  /** The product page the item came from. */
+  url: z.string().max(4000).regex(/^https:\/\//, "use an https link").optional(),
 });
 
 export const Layout = z

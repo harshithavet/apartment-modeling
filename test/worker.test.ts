@@ -79,6 +79,8 @@ it("reports conflicts and bad input", async () => {
   expect((await post("/api/op", { op: "update", id: "sofa-1", changes: { width: -1 } })).status).toBe(400);
   expect((await post("/api/op", { junk: "x".repeat(120_000) })).status).toBe(413);
   expect((await fetch(`${url}/api/op`, { method: "POST", headers: { cookie, "content-type": "text/plain" }, body: JSON.stringify(add) })).status).toBe(415);
+  expect((await post("/api/product", { url: "https://127.0.0.1/" })).status).toBe(400);
+  expect((await post("/api/product", { url: "https://example.com/" }, "")).status).toBe(401);
   expect((await get("/api/download?backup=layout")).status).toBe(404);
 });
 

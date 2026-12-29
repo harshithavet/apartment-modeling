@@ -14,6 +14,12 @@ Until step 2 is done, the app only shows a setup message. Everyone who has the l
 
 The layout is one JSON document stored in Cloudflare, not in this repository. **Saved copies** in the app downloads it as `apartment.json`, lists one backup for each day with changes (up to 30), and restores from a file. The backups are in the same place as the layout, so download a copy now and then.
 
+## Adding from a store link
+
+Paste a product page link and the app looks for the name, width and depth, then shows them for you to check before adding. Some stores block automated reading. When that happens, paste the dimensions text from the page instead; the app reads it the same way.
+
+The Worker only downloads the page (`src/worker/product.ts`). The browser finds the size (`src/core/product.ts`), which keeps the Worker within the free CPU limit.
+
 ## Run locally
 
 Needs Node 22 or newer.

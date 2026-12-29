@@ -1,7 +1,9 @@
 import { bounds, corners, overlaps, warnings } from "../core/geometry.ts";
 import { colorOf, PRESETS } from "../core/presets.ts";
 import type { Item, Layout, Operation } from "../core/schema.ts";
+import { findSizes, presetFor, type Size } from "../core/product.ts";
 import { round, snap } from "./drag.ts";
+import { readProduct } from "./product.ts";
 import { fmt, renderItems, renderStructure } from "./render.ts";
 
 type Changes = Partial<Omit<Item, "id">>;
@@ -115,6 +117,9 @@ function draw() {
       if (switched || input !== document.activeElement) input.value = v;
     }
     field(inspector, "floor").checked = item.layer === "floor";
+    const link = $<HTMLAnchorElement>("#product");
+    link.hidden = !item.url;
+    if (item.url) link.href = item.url;
   }
 }
 
@@ -216,8 +221,8 @@ async function change(before: Item, changes: Changes) {
   }
 }
 
-async function add(item: Omit<NewItem, "x" | "y">) {
-  if (!layout) return;
+async function add(item: Omit<NewItem, "x" | "y">): Promise<boolean> {
+  if (!layout) return false;
   const c = { x: view.x + svg.clientWidth / view.scale / 2, y: view.y + svg.clientHeight / view.scale / 2 };
   const base = { rotation: 0, layer: "standing" as const, ...item };
   const place = (dx: number, dy: number) => ({
@@ -234,10 +239,11 @@ async function add(item: Omit<NewItem, "x" | "y">) {
     return !others.some((o) => overlaps(shape, o));
   }) ?? [0, 0];
   const saved = await send({ op: "add", item: place(free[0], free[1]) });
-  if (!saved) return;
+  if (!saved) return false;
   selected = saved.id;
   undo.push({ op: "remove", id: saved.id });
   draw();
+  return true;
 }
 
 async function remove(item: Item) {
@@ -321,7 +327,7 @@ svg.addEventListener("focusin", (e) => {
 
 // ---------- keyboard and forms ----------
 addEventListener("keydown", (e) => {
-  if (drag || (e.target as Element).closest("input")) return;
+  if (drag || (e.target as Element).closest("input, select, textarea")) return;
   if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") { e.preventDefault(); void undoLast(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const item = find(selected);
@@ -399,6 +405,93 @@ $("#presets").append(...PRESETS.map((p) => {
   b.onclick = () => void add(item);
   return b;
 }));
+
+// ---------- store links ----------
+const linkForm = $<HTMLFormElement>("#link-form");
+const found = $<HTMLFormElement>("#found");
+const paste = $<HTMLTextAreaElement>("#paste textarea");
+const status = $("#link-status");
+let sizes: Size[] = [];
+let productUrl: string | undefined;
+
+const say = (text: string) => { status.textContent = text; status.hidden = !text; };
+const describe = (s: Size) => `${fmt(s.width)} W × ${fmt(s.depth)} D${s.height ? ` × ${fmt(s.height)} H` : ""}`;
+
+function useSize(s?: Size) {
+  field(found, "width").value = s ? fmt(s.width) : "";
+  field(found, "depth").value = s ? fmt(s.depth) : "";
+}
+
+function offer(list: Size[]) {
+  sizes = list;
+  const select = $<HTMLSelectElement>("#choices select");
+  select.replaceChildren(...list.map((s, i) => new Option(describe(s), String(i))));
+  $("#choices").hidden = list.length < 2;
+  found.hidden = false;
+  useSize(list[0]);
+}
+$<HTMLSelectElement>("#choices select").onchange = (e) => useSize(sizes[Number((e.target as HTMLSelectElement).value)]);
+
+function resetLink() {
+  linkForm.reset();
+  found.reset();
+  found.hidden = $("#paste").hidden = true;
+  paste.value = "";
+  productUrl = undefined;
+}
+
+linkForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const url = field(linkForm, "url").value.trim();
+  const button = $<HTMLButtonElement>("#find");
+  resetLink();
+  field(linkForm, "url").value = url;
+  button.disabled = true;
+  say("Reading the page…");
+  let problem = "";
+  try {
+    const res = await fetch("/api/product", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
+    if (res.status === 401) location.reload();
+    if (!res.ok) problem = (await res.json()).error;
+    else {
+      const product = readProduct(await res.text());
+      if (product.sizes.length) {
+        offer(product.sizes);
+        field(found, "label").value = product.name;
+        say(`The page says: ${product.sizes[0].source}. Check it before adding.`);
+      } else problem = "The page opened, but no width and depth were found on it.";
+    }
+  } catch {
+    problem = "The page couldn't be read.";
+  }
+  if (/^https:\/\//i.test(url)) productUrl = url;
+  button.disabled = false;
+  if (!problem) return;
+  say(`${problem} Copy the dimensions from the page and paste them below, or type them in.`);
+  $("#paste").hidden = false;
+  offer([]);
+});
+
+paste.addEventListener("input", () => {
+  const list = findSizes(paste.value);
+  offer(list);
+  if (list.length) say(`Read as ${describe(list[0])} inches. Check it before adding.`);
+});
+
+found.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const label = field(found, "label").value.trim();
+  if (!label) return;
+  const preset = presetFor(label);
+  const saved = await add({
+    type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing",
+    width: field(found, "width").valueAsNumber, depth: field(found, "depth").valueAsNumber,
+    ...(productUrl ? { url: productUrl } : {}),
+  });
+  if (!saved) return;
+  resetLink();
+  say(`Added ${label}.`);
+});
 
 const custom = $<HTMLFormElement>("#custom");
 custom.addEventListener("submit", (e) => {
