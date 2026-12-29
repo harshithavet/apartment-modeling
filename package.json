@@ -6,19 +6,28 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "tsx src/server/index.ts",
+    "start": "wrangler dev",
     "build": "vite build src/web --outDir ../../dist --emptyOutDir",
-    "test": "npm run build && vitest run",
-    "typecheck": "tsc"
+    "deploy": "wrangler deploy",
+    "test": "vitest run",
+    "typecheck": "tsc && tsc -p src/worker"
   },
   "dependencies": {
-    "tsx": "^4.23.18",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261225.1",
     "@types/node": "^22.20.8",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2",
-    "vite": "^8.4.6"
+    "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "APP_PASSWORD": {
+        "description": "The password you and your roommate will type to open the floor plan. Use at least 12 characters."
+      }
+    }
   }
 }

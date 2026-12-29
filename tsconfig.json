@@ -4,5 +4,6 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": ["node"],
     "strict": true, "noEmit": true, "skipLibCheck": true, "allowImportingTsExtensions": true
   },
-  "include": ["src", "test"]
+  "include": ["src", "test"],
+  "exclude": ["src/worker"]
 }

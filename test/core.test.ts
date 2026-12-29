@@ -1,12 +1,7 @@
-import { execFile } from "node:child_process";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { bounds, doorSwing, roomOf, warnings } from "../src/core/geometry.ts";
 import { Layout, type Item } from "../src/core/schema.ts";
-import { blankLayout, commit, ConflictError, load } from "../src/core/store.ts";
+import { apply, blankLayout, ConflictError } from "../src/core/operations.ts";
 
 const item = (over: Partial<Item> = {}): Item => ({
   id: "box-1", type: "box", label: "Box", width: 40, depth: 20, x: 50, y: 50, rotation: 0, layer: "standing", ...over,
@@ -74,40 +69,25 @@ describe("schema", () => {
   });
 });
 
-describe("store", () => {
-  let file: string;
-  beforeEach(async () => {
-    file = join(await mkdtemp(join(tmpdir(), "plan-")), "apartment.json");
-    await writeFile(file, JSON.stringify(blankLayout()));
-  });
+describe("operations", () => {
   const { id: _, ...fresh } = item();
+  const run = (l: Layout, ...ops: unknown[]) => ops.reduce<Layout>((acc, op) => apply(acc, op).layout, l);
 
-  it("adds, moves, updates and removes, bumping the revision", async () => {
-    expect((await commit(file, { op: "add", item: fresh })).item.id).toBe("box-1");
-    expect((await commit(file, { op: "add", item: fresh })).item.id).toBe("box-2");
-    await commit(file, { op: "move", id: "box-1", x: 10, rotation: -90 });
-    await commit(file, { op: "update", id: "box-1", changes: { color: "#ff0000" } });
-    await commit(file, { op: "remove", id: "box-2" });
-    const l = await load(file);
+  it("adds, moves, updates and removes, bumping the revision", () => {
+    const l = run(blankLayout(),
+      { op: "add", item: fresh }, { op: "add", item: fresh },
+      { op: "move", id: "box-1", x: 10, rotation: -90 },
+      { op: "update", id: "box-1", changes: { color: "#ff0000" } },
+      { op: "remove", id: "box-2" });
     expect(l.revision).toBe(5);
     expect(l.furniture).toEqual([item({ x: 10, rotation: 270, color: "#ff0000" })]);
   });
-  it("rejects stale and invalid edits without touching the file", async () => {
-    await commit(file, { op: "add", item: fresh });
-    const before = await readFile(file, "utf8");
-    await expect(commit(file, { op: "move", id: "box-1", x: 1, expected: { x: 49 } })).rejects.toThrow(ConflictError);
-    await expect(commit(file, { op: "update", id: "box-1", changes: { width: -5 } })).rejects.toThrow();
-    await expect(commit(file, { op: "add", item: { ...fresh, id: "box-1" } })).rejects.toThrow(/duplicate/);
-    expect(await readFile(file, "utf8")).toBe(before);
-    expect(await readdir(join(file, ".."))).toEqual(["apartment.json"]);
+  it("rejects stale and invalid edits without touching the layout", () => {
+    const l = run(blankLayout(), { op: "add", item: fresh });
+    const before = structuredClone(l);
+    expect(() => apply(l, { op: "move", id: "box-1", x: 1, expected: { x: 49 } })).toThrow(ConflictError);
+    expect(() => apply(l, { op: "update", id: "box-1", changes: { width: -5 } })).toThrow();
+    expect(() => apply(l, { op: "add", item: { ...fresh, id: "box-1" } })).toThrow(/duplicate/);
+    expect(l).toEqual(before);
   });
-  it("loses no edits when two processes write at once", async () => {
-    const script = `import { commit } from ${JSON.stringify(new URL("../src/core/store.ts", import.meta.url).href)};
-      for (let i = 0; i < 25; i++) await commit(process.env.F, { op: "add", item: ${JSON.stringify(fresh)} });`;
-    const run = () => promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { env: { ...process.env, F: file } });
-    await Promise.all([run(), run()]);
-    const l = await load(file);
-    expect(l.furniture).toHaveLength(50);
-    expect(l.revision).toBe(50);
-  }, 30_000);
 });

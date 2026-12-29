@@ -16,10 +16,8 @@
     <button id="zoom-out" aria-label="Zoom out">−</button>
     <button id="zoom-in" aria-label="Zoom in">+</button>
     <button id="fit">Fit</button>
-    <a href="/api/download" download="apartment.json">Download</a>
   </div>
 </header>
-<p id="file-error" role="alert" hidden></p>
 <main>
   <aside id="palette">
     <h2>Add furniture</h2>
@@ -71,6 +69,13 @@
     </form>
     <p id="hint">Select a piece to edit its size, color or position.</p>
     <div id="warnings" hidden><h2>Check these</h2><ul></ul></div>
+    <details id="copies"><summary>Saved copies</summary>
+      <p>One copy is kept for each day with changes, up to 30.</p>
+      <ul></ul>
+      <a class="button" href="/api/download" download="apartment.json">Download current layout</a>
+      <button type="button" id="restore">Restore from a file</button>
+      <input id="restore-file" type="file" accept=".json,application/json" aria-label="Layout file" hidden>
+    </details>
     <details><summary>Shortcuts</summary>
       <dl>
         <dt>R</dt><dd>Rotate 90° (Shift: 15°)</dd>

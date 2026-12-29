@@ -1,0 +1,103 @@
+import { DurableObject } from "cloudflare:workers";
+import { apply, blankLayout, ConflictError, parse } from "../core/operations.ts";
+import { Layout, type Item } from "../core/schema.ts";
+import { passwordMatches } from "./auth.ts";
+
+export interface Env {
+  APP_PASSWORD?: string;
+  ASSETS: Fetcher;
+  PLAN: DurableObjectNamespace<FloorPlan>;
+}
+
+export type Saved = { ok: true; layout: Layout; item?: Item } | { ok: false; status: 400 | 409; error: string };
+
+const KEEP_BACKUPS = 30;
+const FAILURE_WINDOW_MS = 15 * 60_000;
+const MAX_FAILURES = 30;
+
+/** Holds the one shared layout. Cloudflare runs a single copy, so edits are handled one at a time. */
+export class FloorPlan extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Answered without waking this object, which keeps idle pages free.
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+
+  async layout(): Promise<Layout> {
+    return (await this.ctx.storage.get<Layout>("layout")) ?? blankLayout();
+  }
+
+  async edit(op: unknown): Promise<Saved> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        const { layout, item } = apply(await this.layout(), op);
+        await this.save(layout);
+        return { ok: true as const, layout, item };
+      } catch (e) {
+        return { ok: false as const, status: e instanceof ConflictError ? 409 : 400, error: (e as Error).message };
+      }
+    });
+  }
+
+  /** Swaps in a whole layout, keeping the old one as the "before-restore" copy. */
+  async replace(input: unknown): Promise<Saved> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      try {
+        const current = await this.layout();
+        const layout = { ...parse(Layout, input), revision: current.revision + 1 };
+        await this.ctx.storage.put("before-restore", current);
+        await this.save(layout);
+        return { ok: true as const, layout };
+      } catch (e) {
+        return { ok: false as const, status: 400, error: (e as Error).message };
+      }
+    });
+  }
+
+  private async save(layout: Layout) {
+    const today = `backup:${new Date().toISOString().slice(0, 10)}`;
+    const newDay = (await this.ctx.storage.get(today)) === undefined;
+    await this.ctx.storage.put({ layout, [today]: layout });
+    if (newDay) {
+      const days = [...(await this.ctx.storage.list({ prefix: "backup:" })).keys()];
+      await this.ctx.storage.delete(days.slice(0, -KEEP_BACKUPS));
+    }
+    const message = JSON.stringify(layout);
+    for (const ws of this.ctx.getWebSockets()) {
+      try { ws.send(message); } catch { /* already closing */ }
+    }
+  }
+
+  /** Newest first. Each is the last version of a day on which something changed. */
+  async backups(): Promise<string[]> {
+    const days = [...(await this.ctx.storage.list({ prefix: "backup:" })).keys()].map((k) => k.slice(7)).reverse();
+    return (await this.ctx.storage.get("before-restore")) === undefined ? days : ["before-restore", ...days];
+  }
+
+  async backup(name: string): Promise<Layout | null> {
+    return (await this.ctx.storage.get<Layout>(name === "before-restore" ? name : `backup:${name}`)) ?? null;
+  }
+
+  /** Wrong guesses are limited for everyone together, so changing address doesn't help. */
+  async login(guess: string): Promise<"ok" | "wrong" | "blocked"> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const failures = ((await this.ctx.storage.get<number[]>("failures")) ?? []).filter((t) => Date.now() - t < FAILURE_WINDOW_MS);
+      if (failures.length >= MAX_FAILURES) return "blocked" as const;
+      if (await passwordMatches(guess, this.env.APP_PASSWORD ?? "")) return "ok" as const;
+      await this.ctx.storage.put("failures", [...failures, Date.now()]);
+      return "wrong" as const;
+    });
+  }
+
+  /** Live updates. The current layout goes out first, then every later one. */
+  async fetch(): Promise<Response> {
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    server.send(JSON.stringify(await this.layout()));
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  webSocketClose(ws: WebSocket) {
+    ws.close();
+  }
+}

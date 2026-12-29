@@ -4,7 +4,6 @@ import type { Item, Layout, Operation } from "../core/schema.ts";
 import { round, snap } from "./drag.ts";
 import { fmt, renderItems, renderStructure } from "./render.ts";
 
-type State = { seq: number; layout: Layout | null; error: string | null };
 type Changes = Partial<Omit<Item, "id">>;
 type NewItem = Extract<Operation, { op: "add" }>["item"];
 
@@ -13,8 +12,9 @@ const svg = $<SVGSVGElement>("#plan");
 const inspector = $<HTMLFormElement>("#inspector");
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
 
-let server: State = { seq: -1, layout: null, error: null };
-/** What is on screen: the server's layout plus any edit still in progress. */
+/** The last saved layout. */
+let server: Layout | null = null;
+/** What is on screen: the saved layout plus any edit still in progress. */
 let layout: Layout | null = null;
 let selected: string | null = null;
 let drag: { pointer: number; id: string; start: Item; dx: number; dy: number; moved: boolean } | null = null;
@@ -128,28 +128,42 @@ function toast(text: string) {
 
 // ---------- syncing ----------
 function sync() {
-  if (drag || pending || !server.layout) return;
-  layout = structuredClone(server.layout);
+  if (drag || pending || !server) return;
+  layout = structuredClone(server);
   draw();
 }
 
-function receive(next: State) {
-  if (next.seq <= server.seq) return;
+function receive(next: Layout) {
+  if (server && next.revision <= server.revision) return;
   server = next;
-  $("#file-error").hidden = !next.error;
-  $("#file-error").textContent = next.error;
   sync();
   if (!framed && layout) { framed = true; fit(); }
 }
 
 function connect() {
-  const events = new EventSource("/api/events");
-  events.onopen = () => (server.seq = -1); // a restarted server counts from zero again
-  events.onmessage = (e) => receive(JSON.parse(e.data));
-  events.onerror = () => {
-    // The browser retries dropped connections itself, but gives up after an error response.
-    if (events.readyState === EventSource.CLOSED) setTimeout(reconnect, 3000);
+  const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/live`);
+  // A phone waking up can hold a dead connection, so an unanswered ping closes it.
+  let answered = true;
+  const ping = () => {
+    if (ws.readyState !== WebSocket.OPEN) return;
+    if (!answered) return lost();
+    answered = false;
+    ws.send("ping");
   };
+  const timer = setInterval(ping, 20_000);
+  let done = false;
+  const lost = () => {
+    if (done) return;
+    done = true;
+    clearInterval(timer);
+    ws.close();
+    setTimeout(reconnect, 2000);
+  };
+  ws.onmessage = (e) => {
+    answered = true;
+    if (e.data !== "pong") receive(JSON.parse(e.data));
+  };
+  ws.onclose = lost;
 }
 async function reconnect() {
   const res = await fetch("/api/session").catch(() => null);
@@ -158,19 +172,19 @@ async function reconnect() {
 }
 connect();
 
-/** Sends operations one at a time, so each sees the result of the one before. */
-function send(op: Operation): Promise<Item | null> {
+/** Saves one thing at a time, so each sees the result of the one before. */
+function post(path: string, data: unknown): Promise<{ layout: Layout; item?: Item } | null> {
   pending++;
   const run = async () => {
     try {
-      const res = await fetch("/api/op", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(op) });
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
       if (res.status === 401) location.reload();
       const body = await res.json();
       if (!res.ok) throw new Error(body.error);
-      receive(body.state);
-      return body.item as Item;
+      receive(body.layout);
+      return body;
     } catch (e) {
-      toast(`Not saved: ${e instanceof TypeError ? "can't reach the floor plan server" : (e as Error).message}`);
+      toast(`Not saved: ${e instanceof TypeError ? "can't reach the floor plan. Check your connection." : (e as Error).message}`);
       return null;
     } finally {
       pending--;
@@ -181,6 +195,7 @@ function send(op: Operation): Promise<Item | null> {
   queue = result;
   return result;
 }
+const send = async (op: Operation): Promise<Item | null> => (await post("/api/op", op))?.item ?? null;
 
 const pick = (item: Item, keys: string[]): Changes => Object.fromEntries(keys.map((k) => [k, item[k as keyof Item]]));
 
@@ -336,6 +351,42 @@ $("#undo").onclick = () => void undoLast();
 $("#zoom-in").onclick = () => zoom(1.25);
 $("#zoom-out").onclick = () => zoom(0.8);
 $("#fit").onclick = fit;
+
+// ---------- saved copies ----------
+const copies = $<HTMLDetailsElement>("#copies");
+async function listCopies() {
+  const names: string[] = await fetch("/api/backups").then((r) => (r.ok ? r.json() : [])).catch(() => []);
+  $("#copies ul").replaceChildren(...names.map((name) => {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = `/api/download?backup=${name}`;
+    a.download = `apartment-${name}.json`;
+    a.textContent = name === "before-restore" ? "Before the last restore" : name;
+    li.append(a);
+    return li;
+  }));
+}
+copies.addEventListener("toggle", () => { if (copies.open) void listCopies(); });
+const upload = $<HTMLInputElement>("#restore-file");
+$("#restore").onclick = () => upload.click();
+upload.addEventListener("change", async () => {
+  const file = upload.files?.[0];
+  upload.value = "";
+  if (!file) return;
+  let data: unknown;
+  try {
+    data = JSON.parse(await file.text());
+  } catch {
+    return toast(`${file.name} isn't a layout file.`);
+  }
+  if (!confirm(`Replace the whole layout, for everyone, with ${file.name}? The current one is kept as "Before the last restore".`)) return;
+  if (!(await post("/api/restore", data))) return;
+  undo.length = 0;
+  selected = null;
+  draw();
+  fit();
+  void listCopies();
+});
 
 $("#presets").append(...PRESETS.map((p) => {
   const b = document.createElement("button");

@@ -1,6 +1,6 @@
 node_modules/
-*.lock
-*.tmp
 dist/
-backups/
+.wrangler/
+.dev.vars
 .env
+apartment*.json

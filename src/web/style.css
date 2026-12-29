@@ -5,16 +5,18 @@ body { margin: 0; height: 100dvh; display: flex; flex-direction: column; font: 1
 header { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: var(--accent); color: #fff; }
 h1 { margin: 0; font-size: 18px; }
 h2 { margin: 0 0 8px; font-size: 14px; }
-.tools a { text-decoration: none; }
+a.button { text-decoration: none; }
+#copies[open] { display: grid; gap: 8px; } #copies p { margin: 6px 0 0; font-size: 12px; color: var(--soft); }
+#copies ul { margin: 0; padding-left: 18px; } #copies a:not(.button) { color: var(--accent); }
+#copies .button, #copies button { display: block; width: 100%; margin-top: 6px; text-align: center; }
 .tools { flex-wrap: wrap; margin-left: auto; display: flex; gap: 6px; }
-button, .tools a { font: inherit; font-weight: 600; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
-button:hover:not(:disabled), .tools a:hover { background: #edf1fb; }
+button, a.button { font: inherit; font-weight: 600; padding: 7px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fff; color: var(--ink); cursor: pointer; }
+button:hover:not(:disabled), a.button:hover { background: #edf1fb; }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.primary:hover { background: #2c3ea6; }
 button.danger { color: var(--alert); }
 :focus-visible { outline: 3px solid #f0a830; outline-offset: 1px; }
-#file-error { margin: 0; padding: 8px 16px; background: #fde4e6; color: #8f1220; white-space: pre-wrap; }
 main { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px 1fr 236px; }
 aside { padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
 #palette { border-right: 1px solid var(--line); }
