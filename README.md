@@ -45,6 +45,10 @@ Adding a piece from a store also reads its photos: a rug gets its real pattern, 
 
 In 3D, chairs, sofas, tables, storage and beds are built from parts that match the product: a round or slatted back, rolled arms, wheels, a pedestal, tufting and so on, always at the stated size. Cloudflare Workers AI picks the parts from the store's photo, using the free daily allowance. If it's used up or unavailable, the app guesses from the product's name and description. Either way it's a likeness, not a copy: check it in **Adjust design**, where you can drag the piece around and tap a picture to change any part. Only the product photo and name are sent. A photo you upload yourself is sent only if you press **Read the shape from this photo**.
 
+A few stores publish a 3D model of the product itself. If the page links to one, the app uses it instead of building the piece. You can also add a `.glb` file of up to 15 MB with **Upload a 3D model** in **Adjust design** or **Match design**. Turn it there if its front faces the wrong way.
+
+Pictures and models are stored in the app. A downloaded layout refers to them but doesn't contain them.
+
 The pictures are stored in Cloudflare next to the layout, and kept while the plan, My furniture or a saved copy uses them. A downloaded layout file refers to them but does not include them. Lighting and screens change colors, so order a swatch before relying on an exact match.
 
 ## See it in 3D

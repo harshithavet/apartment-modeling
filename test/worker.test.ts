@@ -134,3 +134,20 @@ it("blocks repeated wrong passwords", async () => {
   expect((await login(password)).status).toBe(429);
   expect((await get("/api/session")).status).toBe(200);
 });
+
+it("stores 3D models in slices, for signed-in people only", async () => {
+  const send = (body: Uint8Array<ArrayBuffer>, as = cookie, type = "model/gltf-binary") => fetch(`${url}/api/model`, { method: "POST", headers: { cookie: as, "content-type": type }, body });
+  const glb = new Uint8Array(4_500_001).map((_, n) => (n * 7) % 251);
+  glb.set([0x67, 0x6c, 0x54, 0x46, 2, 0, 0, 0]);
+  const { id } = await (await send(glb)).json() as { id: string };
+  expect(Buffer.from(await (await get(`/api/model?id=${id}`)).arrayBuffer()).equals(Buffer.from(glb))).toBe(true);
+  expect((await send(glb, "")).status).toBe(401);
+  expect((await fetch(`${url}/api/model?id=${id}`)).status).toBe(401);
+  expect((await send(new Uint8Array(100))).status).toBe(400);
+  expect((await send(glb, cookie, "text/html")).status).toBe(415);
+  const huge = new Uint8Array(15_000_001);
+  huge.set(glb.subarray(0, 8));
+  expect((await send(huge)).status).toBe(413);
+  for (const bad of ["nope", "", id.slice(0, 5)]) expect((await get(`/api/model?id=${bad}`)).status).toBe(404);
+  expect((await post("/api/product-model", { url: "http://127.0.0.1/a.glb" })).status).toBe(400);
+});

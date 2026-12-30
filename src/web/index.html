@@ -221,12 +221,15 @@
         <div id="design-photos" role="group" aria-label="Photos"></div>
         <button type="button" id="design-upload">Upload or take a photo</button>
         <input id="design-file" type="file" accept="image/*" aria-label="Photo of the product" hidden>
+        <button type="button" id="design-model-upload">Upload a 3D model (.glb)</button>
+        <input id="design-model-file" type="file" accept=".glb,model/gltf-binary" aria-label="3D model of the product" hidden>
       </div>
       <div id="design-right">
         <p id="design-note" role="status" hidden></p>
         <div id="design-shape">
           <canvas id="design-model" width="500" height="380" role="img" aria-label="The piece in 3D. Drag to turn it."></canvas>
           <small id="design-spin">Drag to turn it</small>
+          <div id="design-real" hidden><button type="button" id="design-turn">Turn the model</button><button type="button" id="design-build">Build it from parts instead</button></div>
           <label id="design-kind">What it is <select></select></label>
           <div id="design-parts"></div>
           <button type="button" id="design-read">Read the shape from this photo</button>

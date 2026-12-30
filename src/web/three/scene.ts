@@ -11,6 +11,7 @@ import { createCornerShading } from "./corners.ts";
 import type { Seen } from "./fixtures.ts";
 import { buildFurniture } from "./furniture.ts";
 import { createPalette } from "./materials.ts";
+import { hasModel, keepModels, loadModel } from "./models.ts";
 import { buildStructure, type Structure } from "./structure.ts";
 
 export type Host = {
@@ -205,7 +206,10 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
     for (const [id, p] of pieces) if (!all.some((i) => i.id === id)) { discard(p.group); pieces.delete(id); }
     for (const i of all) {
       const { x: _x, y: _y, rotation: _r, ...looks } = i;
-      const itemKey = JSON.stringify(looks);
+      // Until its own 3D model arrives, a piece is drawn the usual way.
+      const real = !!i.model && hasModel(i.model.id);
+      if (i.model && !real) void loadModel(i.model.id).then(() => { if (shown && layout) update(layout, selected, warnedNow); }, () => {});
+      const itemKey = JSON.stringify([looks, real]);
       let p = pieces.get(i.id);
       if (p?.key !== itemKey) {
         if (p) discard(p.group);
@@ -220,6 +224,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
       if (i.lift) p.group.position.y = i.lift;
     }
     keep(new Set(l.furniture.flatMap((i) => (i.design ? [JSON.stringify(i.design)] : []))));
+    keepModels(new Set(all.flatMap((i) => (i.model ? [i.model.id] : []))));
     mark(l, warned);
     if (!framed) { framed = true; frame(); }
     redraw(true);

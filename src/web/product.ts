@@ -1,3 +1,4 @@
+import { modelLink } from "../core/model.ts";
 import { pickPhotos, type PhotoLink } from "../core/photos.ts";
 import { findSizes, readStructured, type Size } from "../core/product.ts";
 
@@ -29,7 +30,7 @@ function photoLinks(doc: Document): PhotoLink[] {
   });
 }
 
-export type Product = { name: string; sizes: Size[]; text: string; photos: string[]; about: string };
+export type Product = { name: string; sizes: Size[]; text: string; photos: string[]; about: string; model: string | null };
 
 /** Finds the name and possible sizes in a page's HTML. Nothing in it runs or loads. */
 export function readProduct(html: string, link = "https://store.example"): Product {
@@ -60,6 +61,7 @@ export function readProduct(html: string, link = "https://store.example"): Produ
   return {
     name,
     photos: pickPhotos(links, link, name),
+    model: modelLink(html, link),
     about: [structured.find((s) => s.about)?.about ?? "", meta("og:description"), meta("description")].join("\n"),
     sizes: sizes.filter((s, i) => sizes.findIndex((o) => o.width === s.width && o.depth === s.depth) === i).slice(0, 6),
     text,

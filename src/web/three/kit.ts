@@ -6,7 +6,7 @@ import { colorIn3D, heightOf, materialOf } from "../../core/solid.ts";
 import { bar, block, rod } from "./build.ts";
 import type { Palette, Surface } from "./materials.ts";
 
-export type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color" | "accent" | "design" | "style">;
+export type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color" | "accent" | "design" | "style" | "model">;
 
 export const shade = (hex: string, by: number) => {
   const c = new THREE.Color(hex);

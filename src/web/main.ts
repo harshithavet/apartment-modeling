@@ -251,6 +251,7 @@ async function change(before: Item, changes: Changes) {
     if ("accent" in old) old.accent ??= null;
     if ("design" in old) old.design ??= null;
     if ("style" in old) old.style ??= null;
+    if ("model" in old) old.model ??= null;
     undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }
@@ -454,7 +455,7 @@ $("#match").onclick = async () => {
   const item = find(selected);
   if (!item) return;
   const button = $<HTMLButtonElement>("#match");
-  const source = { photos: [] as string[], about: "" };
+  const source = { photos: [] as string[], about: "", model: null as string | null };
   let trouble = "";
   button.disabled = true;
   button.textContent = "Reading photos…";
@@ -462,9 +463,9 @@ $("#match").onclick = async () => {
     if (item.url) {
       const res = await fetch("/api/product", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: item.url }) }).catch(() => null);
       if (res?.ok) Object.assign(source, readProduct(await res.text(), item.url));
-      if (!source.photos.length) trouble = "The store's photos couldn't be read. Upload a photo of the product, or paste a screenshot of it here.";
+      if (!source.photos.length && !source.model) trouble = "The store's photos couldn't be read. Upload a photo of the product, or paste a screenshot of it here.";
     }
-    const start = source.photos.length ? await guess(item, source).catch(() => null) : null;
+    const start = source.photos.length || source.model ? await guess(item, source).catch(() => null) : null;
     const chosen = await openDesigner(item, source, start, trouble);
     const now = find(item.id);
     if (!chosen || !now) return;

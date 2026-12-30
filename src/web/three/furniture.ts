@@ -7,6 +7,7 @@ import { bed as styledBed, storage, table as styledTable } from "./casework.ts";
 import { buildFixture } from "./fixtures.ts";
 import { createKit, fit, inset, shade, split, type Piece } from "./kit.ts";
 import type { Palette, Surface } from "./materials.ts";
+import { placeModel } from "./models.ts";
 import { seating } from "./seating.ts";
 
 /** A flat picture filling the piece from edge to edge, with the top of the picture at the back. */
@@ -26,6 +27,8 @@ function flat(outline: Pt[], y: number, material: THREE.Material): THREE.Mesh {
 export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
   const model = modelOf(i);
   if (isFixture(model)) return buildFixture(model, i, paint);
+  const real = i.layer === "floor" ? null : placeModel(i, heightOf(i));
+  if (real) return real;
   if (i.style && i.layer !== "floor") {
     const kit = createKit(i, paint);
     if (i.style.kind === "seat") seating(kit, i.style);

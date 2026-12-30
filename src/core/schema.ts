@@ -67,6 +67,9 @@ export const Shape = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("barrel") }),
 ]);
 
+/** A stored 3D model file. `turn` is how far to rotate it so its front faces the right way. */
+export const Model = z.strictObject({ id: pictureId, turn: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional() });
+
 export const Item = z.strictObject({
   id,
   type: id,
@@ -93,6 +96,8 @@ export const Item = z.strictObject({
   design: Design.optional(),
   /** How the real product is built. Without one, a typical piece of its type is drawn. */
   style: Style.optional(),
+  /** The real product's own 3D model, shown in place of a built one. */
+  model: Model.optional(),
 });
 
 /** A piece kept for adding again later. */
@@ -152,7 +157,7 @@ export const Layout = z
   });
 
 /** Null clears a field that a piece can do without. */
-const changes = Item.omit({ id: true }).partial().extend({ accent: color.nullable().optional(), design: Design.nullable().optional(), style: Style.nullable().optional() });
+const changes = Item.omit({ id: true }).partial().extend({ accent: color.nullable().optional(), design: Design.nullable().optional(), style: Style.nullable().optional(), model: Model.nullable().optional() });
 
 export const Operation = z.discriminatedUnion("op", [
   z.strictObject({
@@ -191,6 +196,7 @@ export type Item = z.infer<typeof Item>;
 export type Piece = z.infer<typeof Piece>;
 export type Material = z.infer<typeof Material>;
 export type Design = z.infer<typeof Design>;
+export type Model = z.infer<typeof Model>;
 export type Look = z.infer<typeof Look>;
 export type Shape = z.infer<typeof Shape>;
 export type Wall = z.infer<typeof Wall>;

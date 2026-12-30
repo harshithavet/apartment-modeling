@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { MANY_DESIGNS, unusedDesigns } from "../core/design.ts";
+import { MANY_DESIGNS, MANY_MODELS, unusedDesigns } from "../core/design.ts";
+import { MAX_MODEL } from "../core/model.ts";
 import { apply, blankLayout, ConflictError, mergeLibrary, parse } from "../core/operations.ts";
 import { Layout, type Item } from "../core/schema.ts";
 import { passwordMatches } from "./auth.ts";
@@ -15,6 +16,9 @@ export type Saved = { ok: true; layout: Layout; id?: string; item?: Item } | { o
 
 const KEEP_BACKUPS = 30;
 const KEEP_IMAGES = 5;
+// One stored value can hold 2 MB, so models are kept in slices.
+const SLICE = 1_800_000;
+const SLICES = Math.ceil(MAX_MODEL / SLICE);
 const FAILURE_WINDOW_MS = 15 * 60_000;
 const MAX_FAILURES = 30;
 
@@ -89,22 +93,42 @@ export class FloorPlan extends DurableObject<Env> {
   async addDesign(bytes: Uint8Array): Promise<string> {
     const id = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
     await this.ctx.storage.put(`design:${id}`, bytes);
-    await this.tidyDesigns(id);
+    await this.tidy("designs", MANY_DESIGNS, id, (old) => [`design:${old}`]);
     return id;
   }
 
-  private async tidyDesigns(added: string) {
-    // Names are kept apart from the pictures, so this never reads every picture.
-    const names = (await this.ctx.storage.get<string[]>("designs")) ?? [];
+  /** 3D models of real products, kept as long as anything uses them. */
+  async addModel(bytes: Uint8Array): Promise<string> {
+    const id = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+    const slices = Array.from({ length: Math.ceil(bytes.length / SLICE) }, (_, n) => [`model:${id}:${n}`, bytes.slice(n * SLICE, (n + 1) * SLICE)]);
+    await this.ctx.storage.put(Object.fromEntries(slices));
+    await this.tidy("models", MANY_MODELS, id, (old) => Array.from({ length: SLICES }, (_, n) => `model:${old}:${n}`));
+    return id;
+  }
+
+  async model(id: string): Promise<Uint8Array | null> {
+    if (!/^[\w-]+$/.test(id)) return null;
+    const slices = [...(await this.ctx.storage.list<Uint8Array>({ prefix: `model:${id}:` })).values()];
+    if (!slices.length) return null;
+    const all = new Uint8Array(slices.reduce((n, s) => n + s.length, 0));
+    let at = 0;
+    for (const s of slices) { all.set(s, at); at += s.length; }
+    return all;
+  }
+
+  /** Once there are many files of a sort, removes those that nothing uses any more. */
+  private async tidy(list: string, many: number, added: string, keys: (id: string) => string[]) {
+    // Names are kept apart from the files, so this never reads every file.
+    const names = (await this.ctx.storage.get<string[]>(list)) ?? [];
     let kept = [...names, added];
-    if (kept.length > MANY_DESIGNS) {
+    if (kept.length > many) {
       const copies = await this.ctx.storage.list({ prefix: "backup:" });
       const text = JSON.stringify([await this.layout(), await this.ctx.storage.get("before-restore"), ...copies.values()]);
-      const old = unusedDesigns(kept, text, Date.now()).slice(0, 100); // storage deletes at most 128 at once
-      if (old.length) await this.ctx.storage.delete(old.map((id) => `design:${id}`));
+      const old = unusedDesigns(kept, text, Date.now()).slice(0, Math.floor(128 / keys("").length)); // storage deletes at most 128 at once
+      if (old.length) await this.ctx.storage.delete(old.flatMap(keys));
       kept = kept.filter((id) => !old.includes(id));
     }
-    await this.ctx.storage.put("designs", kept);
+    await this.ctx.storage.put(list, kept);
   }
 
   async design(id: string): Promise<Uint8Array | null> {

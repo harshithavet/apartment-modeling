@@ -222,6 +222,8 @@ export function materialFrom(name: string, text: string, soft: boolean): Materia
 
 /** Past this many stored designs, the ones nothing uses any more are removed. */
 export const MANY_DESIGNS = 150;
+/** The same for 3D models, which are much larger. */
+export const MANY_MODELS = 30;
 
 /** Designs that `layouts` never mentions. Those from the last day stay, since an undo or an open form may want them. */
 export const unusedDesigns = (ids: string[], layouts: string, now: number): string[] =>

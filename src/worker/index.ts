@@ -1,6 +1,7 @@
+import { isModel, MAX_MODEL } from "../core/model.ts";
 import { loginPage, MIN_PASSWORD, sessionCookie, setupPage, signedIn } from "./auth.ts";
 import type { Env } from "./plan.ts";
-import { fetchPage, fetchPhoto } from "./product.ts";
+import { fetchModel, fetchPage, fetchPhoto } from "./product.ts";
 import { recognize, type Reader } from "./recognize.ts";
 
 export { FloorPlan } from "./plan.ts";
@@ -100,7 +101,19 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!image) return json({ error: "no such picture" }, 404);
     return new Response(image as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
   }
-  if (["/api/op", "/api/restore", "/api/product", "/api/product-photo", "/api/recognize"].includes(path) && req.method === "POST") {
+  if (path === "/api/model" && req.method === "POST") {
+    if (req.headers.get("content-type") !== "model/gltf-binary") return json({ error: "expected a .glb file" }, 415);
+    const bytes = await readBytes(req, MAX_MODEL);
+    if (!bytes) return json({ error: "That 3D model is over 15 MB." }, 413);
+    if (!isModel(bytes)) return json({ error: "expected a .glb file" }, 400);
+    return json({ id: await plan.addModel(bytes) });
+  }
+  if (path === "/api/model") {
+    const model = await plan.model(url.searchParams.get("id") ?? "");
+    if (!model) return json({ error: "no such model" }, 404);
+    return new Response(model as Uint8Array<ArrayBuffer>, { headers: { "content-type": "model/gltf-binary", "cache-control": "private, max-age=31536000, immutable" } });
+  }
+  if (["/api/op", "/api/restore", "/api/product", "/api/product-photo", "/api/product-model", "/api/recognize"].includes(path) && req.method === "POST") {
     // Requiring JSON also stops forms on other sites from posting here.
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
     const body = await readBody(req, path === "/api/restore" ? 1_000_000 : path === "/api/recognize" ? 400_000 : 100_000);
@@ -122,6 +135,11 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (!photo.ok) return json({ error: photo.error }, photo.status);
       return new Response(photo.body, { headers: { "content-type": photo.type, "cache-control": "no-store" } });
     }
+    if (path === "/api/product-model") {
+      const model = await fetchModel((input as { url?: unknown } | null)?.url, (u, init) => fetch(u, init));
+      if (!model.ok) return json({ error: model.error }, model.status);
+      return new Response(model.body, { headers: { "content-type": "model/gltf-binary", "cache-control": "no-store" } });
+    }
     if (path === "/api/recognize") {
       const read = await recognize(input, env.AI as Reader | undefined);
       return read.ok ? json({ answer: read.answer }) : json({ error: read.error }, read.status);
@@ -138,7 +156,7 @@ export default {
     if (res.webSocket) return res;
     const out = new Response(res.body, res);
     const { host } = new URL(req.url);
-    out.headers.set("content-security-policy", `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' wss://${host}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
+    out.headers.set("content-security-policy", `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' blob: wss://${host}; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`);
     out.headers.set("x-content-type-options", "nosniff");
     out.headers.set("referrer-policy", "same-origin");
     out.headers.set("x-robots-tag", "noindex");

@@ -5,10 +5,15 @@ import { discard } from "./build.ts";
 import { buildFurniture } from "./furniture.ts";
 import type { Piece } from "./kit.ts";
 import { createPalette } from "./materials.ts";
+import { loadModel } from "./models.ts";
+
+export { openModel, renameModel, type ModelSize } from "./models.ts";
 
 export type Preview = {
   /** Draws a piece onto a canvas, seen from `turn` degrees around it. */
   draw(piece: Piece, onto: HTMLCanvasElement, turn?: number): void;
+  /** Waits for a piece's own 3D model, if it has one that can be shown. */
+  ready(piece: Piece): Promise<unknown>;
 };
 
 /** Draws single pieces for the design screen. One graphics context serves every picture. */
@@ -35,6 +40,7 @@ export function createPreview(loaded: () => void = () => {}): Preview {
   const { paint } = createPalette(4, loaded);
 
   return {
+    ready: (piece) => (piece.model ? loadModel(piece.model.id).catch(() => null) : Promise.resolve()),
     draw(piece, onto, turn = 28) {
       const group = buildFurniture(piece, paint);
       scene.add(group);

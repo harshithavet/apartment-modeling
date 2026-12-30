@@ -1,7 +1,8 @@
 import { colors, corners, cutout, filled, flatten, materialFrom, type Cutout, type Picture } from "../core/design.ts";
 import type { Pt } from "../core/geometry.ts";
 import { presetFor } from "../core/product.ts";
-import type { Design, Item, Material, Shape } from "../core/schema.ts";
+import { isModel, MAX_MODEL, modelTurn } from "../core/model.ts";
+import type { Design, Item, Material, Model, Shape } from "../core/schema.ts";
 import { colorIn3D } from "../core/solid.ts";
 import { KIND_NAMES, OUTLINES, optionsFor, outlineOf, partsOf, readAnswer, shapeFor, styleFrom, tidyStyle, type Kind, type Outline, type Reading, type Style } from "../core/style.ts";
 import { openPicture } from "./picture.ts";
@@ -10,16 +11,20 @@ import type { Preview } from "./three/preview.ts";
 
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
-export type Subject = Pick<Item, "type" | "label" | "layer" | "width" | "depth"> & Partial<Pick<Item, "height" | "shape" | "color" | "accent" | "material" | "design" | "style">>;
+export type Subject = Pick<Item, "type" | "label" | "layer" | "width" | "depth"> & Partial<Pick<Item, "height" | "shape" | "color" | "accent" | "material" | "design" | "style" | "model">>;
 type Quad = [Pt, Pt, Pt, Pt];
 type Photo = { canvas: HTMLCanvasElement; small: Picture; k: number; cut: Cutout; quad: Quad; fill: number };
 type Sample = { photo: Photo; quad: Quad; use: Design["use"]; inches?: number };
 /** `kept` is a stored picture the piece already has. */
-export type Look = { color: string; accent?: string; material?: Material; sample?: Sample; kept?: Design; style?: Style; outline?: Outline };
+export type Look = { color: string; accent?: string; material?: Material; sample?: Sample; kept?: Design; style?: Style; outline?: Outline; model?: Real };
+/** The product's own 3D model. `file` is there until it is stored. */
+export type Real = Model & { file?: ArrayBuffer; height?: number };
 /** What to look at: links to photos or uploaded files, and what the page says. */
-export type Source = { photos: (string | File)[]; about: string };
+export type Source = {
+  /** A link to the product's own 3D model, which few stores have. */
+  model?: string | null; photos: (string | File)[]; about: string };
 /** Fields to change on a piece. Null means the piece goes without. */
-export type Styled = { color: string; accent: string | null; material?: Material; design: Design | null; style: Style | null; shape?: Shape };
+export type Styled = { color: string; accent: string | null; material?: Material; design: Design | null; style: Style | null; model: Model | null; shape?: Shape; height?: number };
 
 const SOFT = /sofa|chair|bed|rug|ottoman|stool|bench/;
 const isRug = (s: Subject) => s.layer === "floor";
@@ -108,11 +113,30 @@ const getPreview = () => (preview ??= import("./three/preview.ts").then((m) => m
 
 const pieceOf = (piece: Subject, l: Look) => {
   const shape = shapeFor(l.outline, piece.shape);
-  return { type: piece.type, label: piece.label, layer: piece.layer, width: piece.width, depth: piece.depth, height: piece.height, color: l.color, accent: l.accent, material: l.material, style: l.style, ...(shape ? { shape } : {}) };
+  return { type: piece.type, label: piece.label, layer: piece.layer, width: piece.width, depth: piece.depth, height: piece.height ?? l.model?.height, color: l.color, accent: l.accent, material: l.material, style: l.style, model: l.model, ...(shape ? { shape } : {}) };
 };
+/** Opens a 3D model file for a piece. Throws a message people can read if it can't be used. */
+async function openReal(file: ArrayBuffer, piece: Subject): Promise<Real> {
+  if (file.byteLength > MAX_MODEL) throw new Error("That 3D model is over 15 MB.");
+  if (!isModel(new Uint8Array(file, 0, Math.min(64, file.byteLength)))) throw new Error("That isn't a .glb file.");
+  if (!(await getPreview())) throw new Error("This browser can't show 3D.");
+  const { id, size } = await (await import("./three/preview.ts")).openModel(file);
+  const turn = modelTurn(size, piece);
+  // Without a stated height, the model's own proportions say how tall it is.
+  const height = Math.round(Math.min(120, Math.max(0.1, (size.height * piece.width) / (turn ? size.depth : size.width))) * 10) / 10;
+  return { id, turn, file, ...(piece.height ? {} : { height }) };
+}
+async function storeModel(url: string, piece: Subject): Promise<Real> {
+  const res = await fetch("/api/product-model", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url }) });
+  if (!res.ok) throw new Error((await res.json()).error);
+  return openReal(await res.arrayBuffer(), piece);
+}
+const REAL = "This is the store's own 3D model. Check in Adjust design that its front faces you.";
+
 /** Draws the piece a design would make. Does nothing if 3D isn't available. */
 export async function drawModel(l: Look, piece: Subject, onto: HTMLCanvasElement, turn = -28): Promise<boolean> {
   const p = await getPreview();
+  await p?.ready(pieceOf(piece, l));
   p?.draw(pieceOf(piece, l), onto, turn);
   return !!p;
 }
@@ -122,11 +146,13 @@ export type Guess = { look: Look; photo: Photo | null; note: string; reading?: P
 
 /** Works out a design from the first few photos. Null if none can be opened. */
 export async function guess(piece: Subject, source: Source): Promise<Guess | null> {
+  const real = source.model && !isRug(piece) ? await storeModel(source.model, piece).catch(() => null) : null;
   const some = (await Promise.allSettled(source.photos.slice(0, isRug(piece) ? 5 : 3).map(load))).flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-  if (!some.length) return null;
+  if (!some.length) return real ? { photo: null, look: { color: colorIn3D(piece), ...styleFrom(piece, source.about), model: real }, note: REAL } : null;
   if (!isRug(piece)) {
     const photo = some.find((p) => p.cut.plain && p.cut.share > 0.04 && p.cut.share < 0.92) ?? some[0];
     const look = lookOf(photo, piece, source.about);
+    if (real) return { photo, look: { ...look, model: real }, note: REAL };
     const start = asReading(look);
     const reading = start && readShape(photo, piece, start);
     reading?.catch(() => {}); // whoever shows the design reports it
@@ -178,7 +204,22 @@ export async function save(look: Look, piece: Subject): Promise<Styled> {
     if (!res.ok) throw new Error("The picture couldn't be saved.");
     design = { imageId: (await res.json()).id, use: look.sample.use, ...(look.sample.inches ? { inches: look.sample.inches } : {}) };
   }
-  return { color: look.color, accent: look.accent ?? null, ...(look.material ? { material: look.material } : {}), design, style: look.style ?? null, ...shapeChange(look, piece) };
+  let model: Model | null = null;
+  if (look.model) {
+    let { id } = look.model;
+    if (look.model.file) {
+      const res = await fetch("/api/model", { method: "POST", headers: { "content-type": "model/gltf-binary" }, body: look.model.file });
+      if (!res.ok) throw new Error("The 3D model couldn't be saved.");
+      const from = id;
+      ({ id } = await res.json());
+      (await import("./three/preview.ts")).renameModel(from, id);
+      // So saving again, after a hiccup, doesn't store it twice.
+      Object.assign(look.model, { id, file: undefined });
+    }
+    model = { id, ...(look.model.turn ? { turn: look.model.turn } : {}) };
+  }
+  const height = !piece.height && model && look.model?.height ? { height: look.model.height } : {};
+  return { model, ...height, color: look.color, accent: look.accent ?? null, ...(look.material ? { material: look.material } : {}), design, style: look.style ?? null, ...shapeChange(look, piece) };
 }
 
 /** The screen for choosing a photo, colors and pattern. Resolves with null if it is closed without a choice. */
@@ -195,7 +236,7 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
   const on = { signal: events.signal };
   let photo = start?.photo ?? null;
   let look: Look = start ? { ...start.look } : {
-    color: colorIn3D(piece), accent: piece.accent, material: piece.material, kept: piece.design,
+    color: colorIn3D(piece), accent: piece.accent, material: piece.material, kept: piece.design, model: piece.model,
     ...(piece.style ? { style: piece.style, outline: outlineOf(piece.shape) } : rug ? {} : styleFrom(piece)),
   };
   let turn = -28;
@@ -312,7 +353,9 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     const kind = $<HTMLSelectElement>("#design-kind select");
     kind.replaceChildren(...Object.entries(KIND_NAMES).map(([k, name]) => new Option(name, k)), new Option("Something else", ""));
     kind.value = look.style?.kind ?? "";
-    if (!look.style) return host.replaceChildren();
+    $("#design-real").hidden = !look.model;
+    $("#design-kind").hidden = !!look.model;
+    if (!look.style || look.model) return host.replaceChildren();
     const { style } = look;
     const outline = outlineOf(piece.shape) !== undefined && (style.kind === "seat" || style.kind === "table");
     const parts: [string, { name: string; options: Record<string, string> }][] = [...(outline ? [["outline", { name: "Seen from above", options: style.kind === "table" ? { rect: OUTLINES.rect, round: OUTLINES.round } : OUTLINES }] as [string, { name: string; options: Record<string, string> }]] : []), ...partsOf(style.kind).map(([k, p]): [string, { name: string; options: Record<string, string> }] => [k, { name: p.name, options: optionsFor(style, k) }])];
@@ -396,7 +439,7 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     drawPreview();
     $("#design-shape").hidden = rug;
     if (rug) return;
-    $<HTMLButtonElement>("#design-read").hidden = !photo || !look.style;
+    $<HTMLButtonElement>("#design-read").hidden = !photo || !look.style || !!look.model;
     drawParts();
     void drawPiece();
   }
@@ -419,8 +462,8 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
       const next = await load(from);
       if (turn !== latest || !dialog.open) return;
       photo = next;
-      const { material, style, outline } = look;
-      look = { ...lookOf(next, piece, source.about), ...(material ? { material } : {}), ...(style ? { style, outline } : {}) };
+      const { material, style, outline, model } = look;
+      look = { ...lookOf(next, piece, source.about), ...(material ? { material } : {}), ...(style ? { style, outline } : {}), ...(model ? { model } : {}) };
       if (rug) look.sample = area();
       say(rug ? (next.fill > 0.74 ? "Check that the outline follows the rug. Drag its corners if not." : "Drag the four corners onto the rug's corners.") : "");
       for (const b of strip.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.n === String(photos.indexOf(from))));
@@ -455,6 +498,34 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith("image/"));
     if (f) { e.preventDefault(); addFile(f); }
   }, on);
+
+  // ---------- a 3D model file ----------
+  const modelFile = $<HTMLInputElement>("#design-model-file");
+  $("#design-model-upload").hidden = rug;
+  $("#design-model-upload").addEventListener("click", () => modelFile.click(), on);
+  modelFile.addEventListener("change", async () => {
+    const f = modelFile.files?.[0];
+    modelFile.value = "";
+    if (!f) return;
+    say("Opening the 3D model…");
+    try {
+      if (f.size > MAX_MODEL) throw new Error("That 3D model is over 15 MB.");
+      const real = await openReal(await f.arrayBuffer(), piece);
+      if (!dialog.open) return;
+      look = { ...look, model: real };
+      say("Check that its front faces you. Turn it if not.");
+      turn = 0;
+      draw();
+    } catch (e) {
+      if (dialog.open) say((e as Error).message);
+    }
+  }, on);
+  $("#design-turn").addEventListener("click", () => {
+    if (!look.model) return;
+    look.model = { ...look.model, turn: (((look.model.turn ?? 0) + 90) % 360) as Model["turn"] };
+    void drawPiece();
+  }, on);
+  $("#design-build").addEventListener("click", () => { look = { ...look, model: undefined, ...(look.style ? {} : styleFrom(piece, source.about)) }; say(""); draw(); }, on);
 
   // ---------- choices ----------
   form.addEventListener("input", (e) => {

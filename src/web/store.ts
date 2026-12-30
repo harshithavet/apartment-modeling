@@ -86,7 +86,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
       chips.append(chip);
     }
     $("#found-look").replaceChildren(...(design ? [thumbnail(design, subject()), chips] : []));
-    if (design?.look.style) {
+    if (design?.look.style || design?.look.model) {
       const { look } = design;
       const model = Object.assign(document.createElement("canvas"), { width: 220, height: 190 });
       void drawModel(look, subject(), model).then((ok) => { if (ok && design?.look === look) $("#found-look").prepend(model); });
@@ -94,14 +94,14 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     }
     $("#adjust").textContent = design ? "Adjust design" : "Add its design from a photo";
   }
-  async function readDesign(photos: string[], about: string) {
+  async function readDesign(photos: string[], about: string, model: string | null = null) {
     const mine = ++turn;
-    source = { photos, about };
+    source = { photos, about, model };
     design = null;
     showDesign();
-    note(photos.length ? "Reading its design from the photos…" : "No photos found on the page. You can add one yourself.");
+    note(photos.length || model ? "Reading its design from the photos…" : "No photos found on the page. You can add one yourself.");
     $("#found-design").hidden = false;
-    if (!photos.length) return;
+    if (!photos.length && !model) return;
     const g = await guess(subject(), source).catch(() => null);
     if (mine !== turn) return;
     design = g;
@@ -170,7 +170,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
           trouble("The store sent back a page without any sizes on it.");
           if (product.name) input(found, "label").value = product.name;
         }
-        void readDesign(product.photos, product.about);
+        void readDesign(product.photos, product.about, product.model);
       }
     } catch {
       trouble("The page couldn't be read.");
@@ -242,7 +242,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
       offer(name, sent.text, []);
       say("No sizes were found on that page. Open its dimensions section and try again, or type the size in.");
     }
-    void readDesign(pickPhotos(sent.photos, sent.url || location.href, name), sent.text.slice(0, 3000));
+    void readDesign(pickPhotos(sent.photos, sent.url || location.href, name), sent.text.slice(0, 3000), sent.model);
     found.scrollIntoView({ block: "center" });
   }
   addEventListener("hashchange", receive);
@@ -268,7 +268,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     const ok = await add({
       type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing", ...size(),
       ...(productUrl ? { url: productUrl } : {}), ...(s ? { shape: s } : {}), ...(height > 0 ? { height } : {}),
-      ...(styled ? { color: styled.color, ...(styled.accent ? { accent: styled.accent } : {}), ...(styled.material ? { material: styled.material } : {}), ...(styled.design ? { design: styled.design } : {}), ...(styled.style ? { style: styled.style } : {}) } : {}),
+      ...(styled ? { color: styled.color, ...(styled.accent ? { accent: styled.accent } : {}), ...(styled.material ? { material: styled.material } : {}), ...(styled.design ? { design: styled.design } : {}), ...(styled.style ? { style: styled.style } : {}), ...(styled.model ? { model: styled.model } : {}), ...(styled.height ? { height: styled.height } : {}) } : {}),
     });
     if (!ok) return;
     reset();

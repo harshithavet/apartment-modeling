@@ -1,3 +1,5 @@
+import { MAX_MODEL } from "../core/model.ts";
+
 const MAX_REDIRECTS = 5;
 
 /** Returns the link if it is an ordinary public web address, otherwise null. */
@@ -38,6 +40,11 @@ const PAGE: Kind = {
 const PHOTO: Kind = {
   accept: "image/avif,image/webp,image/jpeg,image/png", types: /^image\/(?:jpeg|jpg|png|webp|avif)\b/, most: 10_000_000, partial: false,
   errors: { invalid: "That isn't a link to a photo.", missing: "That photo is gone.", blocked: "The store blocks its photos", wrong: "That link isn't a photo." },
+};
+
+const MODEL: Kind = {
+  accept: "model/gltf-binary,application/octet-stream", types: /^(?:model\/|application\/(?:octet-stream|x-binary|gltf)|binary\/octet-stream)/, most: MAX_MODEL, partial: false,
+  errors: { invalid: "That isn't a link to a 3D model.", missing: "That 3D model is gone.", blocked: "The store blocks its 3D models", wrong: "That link isn't a 3D model." },
 };
 
 /** Downloads from a public address. The browser does the reading, which keeps this within the free CPU limit. */
@@ -84,4 +91,5 @@ async function download(link: unknown, get: Get, kind: Kind): Promise<Download> 
 }
 
 export const fetchPage = (link: unknown, get: Get) => download(link, get, PAGE);
+export const fetchModel = (link: unknown, get: Get) => download(link, get, MODEL);
 export const fetchPhoto = (link: unknown, get: Get) => download(link, get, PHOTO);

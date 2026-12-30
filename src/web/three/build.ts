@@ -59,7 +59,7 @@ export function rod(x: number, z: number, y0: number, y1: number, radius: number
 export function discard(group: THREE.Object3D) {
   group.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
-    o.geometry.dispose();
+    if (!o.userData.shared) o.geometry.dispose();
     if (o.userData.own) (o.material as THREE.Material).dispose();
   });
   group.removeFromParent();
