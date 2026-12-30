@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "start": "wrangler dev",
+    "start": "wrangler dev --local",
     "build": "vite build src/web --outDir ../../dist --emptyOutDir && node scripts/copy-ocr.mjs",
     "deploy": "wrangler deploy",
     "test": "vitest run",

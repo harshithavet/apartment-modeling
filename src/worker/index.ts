@@ -1,6 +1,7 @@
 import { loginPage, MIN_PASSWORD, sessionCookie, setupPage, signedIn } from "./auth.ts";
 import type { Env } from "./plan.ts";
 import { fetchPage, fetchPhoto } from "./product.ts";
+import { recognize, type Reader } from "./recognize.ts";
 
 export { FloorPlan } from "./plan.ts";
 
@@ -99,10 +100,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!image) return json({ error: "no such picture" }, 404);
     return new Response(image as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
   }
-  if (["/api/op", "/api/restore", "/api/product", "/api/product-photo"].includes(path) && req.method === "POST") {
+  if (["/api/op", "/api/restore", "/api/product", "/api/product-photo", "/api/recognize"].includes(path) && req.method === "POST") {
     // Requiring JSON also stops forms on other sites from posting here.
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
-    const body = await readBody(req, path === "/api/restore" ? 1_000_000 : 100_000);
+    const body = await readBody(req, path === "/api/restore" ? 1_000_000 : path === "/api/recognize" ? 400_000 : 100_000);
     if (body === null) return json({ error: "too large" }, 413);
     let input: unknown;
     try {
@@ -120,6 +121,10 @@ async function handle(req: Request, env: Env): Promise<Response> {
       const photo = await fetchPhoto((input as { url?: unknown } | null)?.url, (u, init) => fetch(u, init));
       if (!photo.ok) return json({ error: photo.error }, photo.status);
       return new Response(photo.body, { headers: { "content-type": photo.type, "cache-control": "no-store" } });
+    }
+    if (path === "/api/recognize") {
+      const read = await recognize(input, env.AI as Reader | undefined);
+      return read.ok ? json({ answer: read.answer }) : json({ error: read.error }, read.status);
     }
     const saved = path === "/api/op" ? await plan.edit(input) : await plan.replace(input);
     return saved.ok ? json({ layout: saved.layout, id: saved.id, item: saved.item }) : json({ error: saved.error }, saved.status);

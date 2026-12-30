@@ -43,6 +43,8 @@ When a page lists each piece of a sectional or desk, the shape is worked out fro
 
 Adding a piece from a store also reads its photos: a rug gets its real pattern, in 2D and 3D, and other pieces get their main color, leg color and material. **Adjust design** opens the photos, where you can choose another one, drag a rug's corners, pick a color by tapping, or repeat a sample of the fabric. For a piece that is already in the plan, select it and press **Match design**. If a store blocks its photos, upload one or paste a screenshot.
 
+In 3D, chairs, sofas, tables, storage and beds are built from parts that match the product: a round or slatted back, rolled arms, wheels, a pedestal, tufting and so on, always at the stated size. Cloudflare Workers AI picks the parts from the store's photo, using the free daily allowance. If it's used up or unavailable, the app guesses from the product's name and description. Either way it's a likeness, not a copy: check it in **Adjust design**, where you can drag the piece around and tap a picture to change any part. Only the product photo and name are sent. A photo you upload yourself is sent only if you press **Read the shape from this photo**.
+
 The pictures are stored in Cloudflare next to the layout, and kept while the plan, My furniture or a saved copy uses them. A downloaded layout file refers to them but does not include them. Lighting and screens change colors, so order a swatch before relying on an exact match.
 
 ## See it in 3D

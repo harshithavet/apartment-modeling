@@ -250,6 +250,7 @@ async function change(before: Item, changes: Changes) {
     if ("material" in old) old.material ??= materialOf(before);
     if ("accent" in old) old.accent ??= null;
     if ("design" in old) old.design ??= null;
+    if ("style" in old) old.style ??= null;
     undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }

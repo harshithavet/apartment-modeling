@@ -1,9 +1,10 @@
 import { findShape, looseSizes, type FoundShape } from "../core/findshape.ts";
 import { findSizes, presetFor, type Size } from "../core/product.ts";
 import type { Item } from "../core/schema.ts";
+import { shapeFor } from "../core/style.ts";
 import { pickPhotos } from "../core/photos.ts";
 import { bookmark, takeSent } from "./bookmark.ts";
-import { guess, openDesigner, save, thumbnail, type Guess, type Source, type Styled, type Subject } from "./designer.ts";
+import { applyReading, drawModel, guess, guessed, openDesigner, READ, save, thumbnail, type Guess, type Source, type Styled, type Subject } from "./designer.ts";
 import { openPicture } from "./picture.ts";
 import { cleanName, readProduct } from "./product.ts";
 import { fmt } from "./render.ts";
@@ -71,7 +72,10 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
   const subject = (): Subject => {
     const label = input(found, "label").value.trim();
     const { width, depth } = size();
-    return { label, layer: presetFor(label)?.layer ?? "standing", width: width || 60, depth: depth || 40 };
+    const preset = presetFor(label);
+    const height = input(found, "height").valueAsNumber;
+    const s = shape.get();
+    return { type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing", width: width || 60, depth: depth || 40, ...(height > 0 ? { height } : {}), ...(s ? { shape: s } : {}) };
   };
   const note = (text: string) => { $("#found-note").textContent = text; $("#found-note").hidden = !text; };
   function showDesign() {
@@ -82,6 +86,12 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
       chips.append(chip);
     }
     $("#found-look").replaceChildren(...(design ? [thumbnail(design, subject()), chips] : []));
+    if (design?.look.style) {
+      const { look } = design;
+      const model = Object.assign(document.createElement("canvas"), { width: 220, height: 190 });
+      void drawModel(look, subject(), model).then((ok) => { if (ok && design?.look === look) $("#found-look").prepend(model); });
+      if (look.outline) shape.set(size(), shapeFor(look.outline, shape.get()));
+    }
     $("#adjust").textContent = design ? "Adjust design" : "Add its design from a photo";
   }
   async function readDesign(photos: string[], about: string) {
@@ -97,6 +107,18 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     design = g;
     note(g ? g.note : "The store blocks its photos. You can add one yourself, such as a screenshot.");
     showDesign();
+    if (!g?.reading) return;
+    note("Working out its shape from the photo…");
+    try {
+      const reading = await g.reading;
+      if (design !== g) return;
+      applyReading(g.look, reading);
+      g.look = { ...g.look };
+      note(READ);
+      showDesign();
+    } catch (e) {
+      if (design === g) note(guessed(e));
+    }
   }
   $("#adjust").onclick = async () => {
     const mine = turn;
@@ -112,6 +134,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     design = null;
     source = { photos: [], about: "" };
     $("#found-design").hidden = true;
+    note("");
     linkForm.reset();
     found.reset();
     found.hidden = true;
@@ -245,7 +268,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     const ok = await add({
       type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing", ...size(),
       ...(productUrl ? { url: productUrl } : {}), ...(s ? { shape: s } : {}), ...(height > 0 ? { height } : {}),
-      ...(styled ? { color: styled.color, ...(styled.accent ? { accent: styled.accent } : {}), ...(styled.material ? { material: styled.material } : {}), ...(styled.design ? { design: styled.design } : {}) } : {}),
+      ...(styled ? { color: styled.color, ...(styled.accent ? { accent: styled.accent } : {}), ...(styled.material ? { material: styled.material } : {}), ...(styled.design ? { design: styled.design } : {}), ...(styled.style ? { style: styled.style } : {}) } : {}),
     });
     if (!ok) return;
     reset();

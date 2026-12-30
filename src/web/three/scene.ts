@@ -48,8 +48,8 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
   const soft = new THREE.PMREMGenerator(renderer);
   scene.environment = soft.fromScene(new RoomEnvironment(), 0.04).texture;
   soft.dispose();
-  const sky = new THREE.HemisphereLight("#ffffff", "#d9c9b4", 0.9);
-  const sun = new THREE.DirectionalLight("#fff1dc", 2.6);
+  const sky = new THREE.HemisphereLight("#ffffff", "#ddd5ca", 0.9);
+  const sun = new THREE.DirectionalLight("#fff6ea", 2.5);
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
   sun.shadow.bias = -0.0004;

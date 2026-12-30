@@ -1,21 +1,25 @@
 import { colors, corners, cutout, filled, flatten, materialFrom, type Cutout, type Picture } from "../core/design.ts";
 import type { Pt } from "../core/geometry.ts";
 import { presetFor } from "../core/product.ts";
-import type { Design, Item, Material } from "../core/schema.ts";
+import type { Design, Item, Material, Shape } from "../core/schema.ts";
+import { colorIn3D } from "../core/solid.ts";
+import { KIND_NAMES, OUTLINES, optionsFor, outlineOf, partsOf, readAnswer, shapeFor, styleFrom, tidyStyle, type Kind, type Outline, type Reading, type Style } from "../core/style.ts";
 import { openPicture } from "./picture.ts";
 import { el } from "./render.ts";
+import type { Preview } from "./three/preview.ts";
 
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
 
-export type Subject = Pick<Item, "label" | "layer" | "width" | "depth">;
+export type Subject = Pick<Item, "type" | "label" | "layer" | "width" | "depth"> & Partial<Pick<Item, "height" | "shape" | "color" | "accent" | "material" | "design" | "style">>;
 type Quad = [Pt, Pt, Pt, Pt];
 type Photo = { canvas: HTMLCanvasElement; small: Picture; k: number; cut: Cutout; quad: Quad; fill: number };
 type Sample = { photo: Photo; quad: Quad; use: Design["use"]; inches?: number };
-export type Look = { color: string; accent?: string; material?: Material; sample?: Sample };
+/** `kept` is a stored picture the piece already has. */
+export type Look = { color: string; accent?: string; material?: Material; sample?: Sample; kept?: Design; style?: Style; outline?: Outline };
 /** What to look at: links to photos or uploaded files, and what the page says. */
 export type Source = { photos: (string | File)[]; about: string };
 /** Fields to change on a piece. Null means the piece goes without. */
-export type Styled = { color: string; accent: string | null; material?: Material; design: Design | null };
+export type Styled = { color: string; accent: string | null; material?: Material; design: Design | null; style: Style | null; shape?: Shape };
 
 const SOFT = /sofa|chair|bed|rug|ottoman|stool|bench/;
 const isRug = (s: Subject) => s.layer === "floor";
@@ -74,10 +78,47 @@ function lookOf(photo: Photo, piece: Subject, about: string): Look {
   const found = colors(photo.small, photo.cut);
   const type = presetFor(piece.label)?.type ?? "";
   const material = isRug(piece) ? undefined : materialFrom(piece.label, about, SOFT.test(type) || SOFT.test(piece.label.toLowerCase()));
-  return { color: found.main, ...(found.accent && !isRug(piece) ? { accent: found.accent } : {}), ...(material ? { material } : {}) };
+  const reading = isRug(piece) ? null : styleFrom({ ...piece, material }, about);
+  return { color: found.main, ...(found.accent && !isRug(piece) ? { accent: found.accent } : {}), ...(material ? { material } : {}), ...reading };
 }
 
-export type Guess = { look: Look; photo: Photo; note: string };
+/** Asks the photo reader how a piece is built. Throws a message people can read when it can't say. */
+async function readShape(photo: Photo, piece: Subject, start: Reading): Promise<Reading> {
+  const k = Math.min(1, 640 / Math.max(photo.canvas.width, photo.canvas.height));
+  const small = Object.assign(document.createElement("canvas"), { width: Math.round(photo.canvas.width * k), height: Math.round(photo.canvas.height * k) });
+  small.getContext("2d")!.drawImage(photo.canvas, 0, 0, small.width, small.height);
+  const { kind } = start.style;
+  const res = await fetch("/api/recognize", {
+    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({ kind, name: piece.label, photo: small.toDataURL("image/jpeg", 0.8) }),
+  }).catch(() => null);
+  if (!res) throw new Error("The photo reader didn't answer.");
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error);
+  const read = readAnswer(kind, body.answer, start);
+  // An answer that barely fits the question is worse than the words on the page.
+  if (read.understood < partsOf(kind).length / 2) throw new Error("The photo reader couldn't make out the shape.");
+  return { style: read.style, ...(read.outline ? { outline: read.outline } : {}) };
+}
+const asReading = (l: Look): Reading | null => (l.style ? { style: l.style, ...(l.outline ? { outline: l.outline } : {}) } : null);
+
+let preview: Promise<Preview | null> | null = null;
+/** The 3D code loads only when a piece is first shown. Null when this browser can't draw 3D. */
+const getPreview = () => (preview ??= import("./three/preview.ts").then((m) => m.createPreview(), () => null).catch(() => null));
+
+const pieceOf = (piece: Subject, l: Look) => {
+  const shape = shapeFor(l.outline, piece.shape);
+  return { type: piece.type, label: piece.label, layer: piece.layer, width: piece.width, depth: piece.depth, height: piece.height, color: l.color, accent: l.accent, material: l.material, style: l.style, ...(shape ? { shape } : {}) };
+};
+/** Draws the piece a design would make. Does nothing if 3D isn't available. */
+export async function drawModel(l: Look, piece: Subject, onto: HTMLCanvasElement, turn = -28): Promise<boolean> {
+  const p = await getPreview();
+  p?.draw(pieceOf(piece, l), onto, turn);
+  return !!p;
+}
+
+/** `reading` is on its way when the photo reader is still looking at a store's photo. */
+export type Guess = { look: Look; photo: Photo | null; note: string; reading?: Promise<Reading> };
 
 /** Works out a design from the first few photos. Null if none can be opened. */
 export async function guess(piece: Subject, source: Source): Promise<Guess | null> {
@@ -85,7 +126,11 @@ export async function guess(piece: Subject, source: Source): Promise<Guess | nul
   if (!some.length) return null;
   if (!isRug(piece)) {
     const photo = some.find((p) => p.cut.plain && p.cut.share > 0.04 && p.cut.share < 0.92) ?? some[0];
-    return { photo, look: lookOf(photo, piece, source.about), note: "" };
+    const look = lookOf(photo, piece, source.about);
+    const start = asReading(look);
+    const reading = start && readShape(photo, piece, start);
+    reading?.catch(() => {}); // whoever shows the design reports it
+    return { photo, look, note: "", ...(reading ? { reading } : {}) };
   }
   const want = Math.log(Math.max(piece.width, piece.depth) / Math.min(piece.width, piece.depth));
   const off = (p: Photo) => Math.abs(Math.abs(Math.log(aspect(p.quad))) - want);
@@ -99,6 +144,7 @@ export async function guess(piece: Subject, source: Source): Promise<Guess | nul
 /** Draws a small picture of a design: the rug's pattern, or the photo it came from. */
 export function thumbnail(g: Guess, piece: Subject, most = 180): HTMLCanvasElement {
   if (g.look.sample) return render(g.look.sample, piece, most);
+  if (!g.photo) return document.createElement("canvas");
   const { canvas } = g.photo;
   const k = most / Math.max(canvas.width, canvas.height);
   const out = Object.assign(document.createElement("canvas"), { width: Math.round(canvas.width * k), height: Math.round(canvas.height * k) });
@@ -106,9 +152,23 @@ export function thumbnail(g: Guess, piece: Subject, most = 180): HTMLCanvasEleme
   return out;
 }
 
+const shapeChange = (l: Look, piece: Subject): { shape?: Shape } => {
+  const shape = shapeFor(l.outline, piece.shape);
+  return l.outline && shape && l.outline !== outlineOf(piece.shape) ? { shape } : {};
+};
+
+/** Puts a reading into a design, leaving alone what someone has already chosen. */
+export function applyReading(look: Look, r: Reading, chosen: Set<string> = new Set()) {
+  if (chosen.has("kind") || look.style?.kind !== r.style.kind) return;
+  look.style = tidyStyle({ ...r.style, ...Object.fromEntries(Object.entries(look.style).filter(([k]) => chosen.has(k))) } as Style);
+  if (r.outline && !chosen.has("outline")) look.outline = r.outline;
+}
+export const READ = "The shape was read from the photo. Check it against the product.";
+export const guessed = (e: unknown) => `${(e as Error).message} The shape is a guess from the product's name and description, so check it.`;
+
 /** Stores the picture, if the design has one, and returns the fields for the piece. */
 export async function save(look: Look, piece: Subject): Promise<Styled> {
-  let design: Design | null = null;
+  let design: Design | null = look.kept ?? null;
   if (look.sample) {
     const picture = render(look.sample, piece, look.sample.use === "whole" ? 1024 : 512);
     let blob: Blob | null = null;
@@ -118,7 +178,7 @@ export async function save(look: Look, piece: Subject): Promise<Styled> {
     if (!res.ok) throw new Error("The picture couldn't be saved.");
     design = { imageId: (await res.json()).id, use: look.sample.use, ...(look.sample.inches ? { inches: look.sample.inches } : {}) };
   }
-  return { color: look.color, accent: look.accent ?? null, ...(look.material ? { material: look.material } : {}), design };
+  return { color: look.color, accent: look.accent ?? null, ...(look.material ? { material: look.material } : {}), design, style: look.style ?? null, ...shapeChange(look, piece) };
 }
 
 /** The screen for choosing a photo, colors and pattern. Resolves with null if it is closed without a choice. */
@@ -134,8 +194,15 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
   const events = new AbortController();
   const on = { signal: events.signal };
   let photo = start?.photo ?? null;
-  let look: Look = start ? { ...start.look } : { color: "#b9b4ac" };
+  let look: Look = start ? { ...start.look } : {
+    color: colorIn3D(piece), accent: piece.accent, material: piece.material, kept: piece.design,
+    ...(piece.style ? { style: piece.style, outline: outlineOf(piece.shape) } : rug ? {} : styleFrom(piece)),
+  };
+  let turn = -28;
+  let openPart = "";
+  const chosenParts = new Set<string>();
   let picking: "color" | "accent" | null = null;
+  let pickedFrom: HTMLElement | null = null;
 
   $("#designer h2").textContent = `Design of ${piece.label || "this piece"}`;
   $("#design-material").hidden = rug;
@@ -216,8 +283,8 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     input("accent").value = look.accent ?? "#4a3728";
     input("has-accent").checked = !!look.accent;
     input("material").value = look.material ?? "";
-    input("pattern").checked = !!look.sample;
-    input("pattern").disabled = !photo;
+    input("pattern").checked = !!(look.sample || look.kept);
+    input("pattern").disabled = !photo && !look.kept;
     $("#design-inches").hidden = look.sample?.use !== "swatch";
     input("inches").value = String(look.sample?.inches ?? "");
     $("#design-accent").hidden = rug;
@@ -227,6 +294,99 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     }
     stage.classList.toggle("picking", !!picking);
   }
+  // ---------- the shape ----------
+  const model = $<HTMLCanvasElement>("#design-model");
+  let drawing = false;
+  let again = false;
+  async function drawPiece() {
+    if (rug) return;
+    if (drawing) { again = true; return; }
+    drawing = true;
+    const ok = await drawModel(look, piece, model, turn);
+    model.hidden = $("#design-spin").hidden = !ok;
+    drawing = false;
+    if (again) { again = false; void drawPiece(); }
+  }
+  function drawParts() {
+    const host = $("#design-parts");
+    const kind = $<HTMLSelectElement>("#design-kind select");
+    kind.replaceChildren(...Object.entries(KIND_NAMES).map(([k, name]) => new Option(name, k)), new Option("Something else", ""));
+    kind.value = look.style?.kind ?? "";
+    if (!look.style) return host.replaceChildren();
+    const { style } = look;
+    const outline = outlineOf(piece.shape) !== undefined && (style.kind === "seat" || style.kind === "table");
+    const parts: [string, { name: string; options: Record<string, string> }][] = [...(outline ? [["outline", { name: "Seen from above", options: style.kind === "table" ? { rect: OUTLINES.rect, round: OUTLINES.round } : OUTLINES }] as [string, { name: string; options: Record<string, string> }]] : []), ...partsOf(style.kind).map(([k, p]): [string, { name: string; options: Record<string, string> }] => [k, { name: p.name, options: optionsFor(style, k) }])];
+    host.replaceChildren(...parts.map(([key, part]) => {
+      const now = key === "outline" ? (look.outline ?? "rect") : (style as Record<string, string>)[key];
+      const row = document.createElement("div");
+      const head = Object.assign(document.createElement("button"), { type: "button", className: "part" });
+      head.append(Object.assign(document.createElement("span"), { textContent: part.name }), Object.assign(document.createElement("b"), { textContent: part.options[now] ?? "" }));
+      head.setAttribute("aria-expanded", String(openPart === key));
+      head.onclick = () => { openPart = openPart === key ? "" : key; drawParts(); };
+      row.append(head);
+      if (openPart !== key) return row;
+      const grid = Object.assign(document.createElement("div"), { className: "options" });
+      row.append(grid);
+      for (const [value, name] of Object.entries(part.options)) {
+        const next: Look = key === "outline" ? { ...look, outline: value as Outline } : { ...look, style: { ...style, [key]: value } as Style };
+        // Some choices need others to change with them, such as a wrapped back on a rounded outline.
+        if (next.style) next.style = tidyStyle(next.style);
+        const b = Object.assign(document.createElement("button"), { type: "button", title: name });
+        const picture = Object.assign(document.createElement("canvas"), { width: 144, height: 112 });
+        b.append(picture, Object.assign(document.createElement("span"), { textContent: name }));
+        b.setAttribute("aria-pressed", String(value === now));
+        b.onclick = () => {
+          look = next;
+          chosenParts.add(key);
+          drawParts();
+          void drawPiece();
+        };
+        void drawModel(next, piece, picture).then((ok) => { if (!ok) picture.remove(); });
+        grid.append(b);
+      }
+      return row;
+    }));
+  }
+  /** Fills in what the photo reader saw, once it answers. */
+  async function follow(reading: Promise<Reading>, forPhoto: Photo | null) {
+    say("Working out its shape from the photo…");
+    const button = $<HTMLButtonElement>("#design-read");
+    button.disabled = true;
+    try {
+      const r = await reading;
+      if (!dialog.open || photo !== forPhoto) return;
+      applyReading(look, r, chosenParts);
+      say(READ);
+      drawParts();
+      void drawPiece();
+    } catch (e) {
+      if (dialog.open && photo === forPhoto) say(guessed(e));
+    } finally {
+      button.disabled = false;
+    }
+  }
+  $("#design-read").addEventListener("click", () => {
+    const now = asReading(look);
+    if (!photo || !now) return;
+    chosenParts.clear();
+    void follow(readShape(photo, piece, now), photo);
+  }, on);
+  $("#design-kind select").addEventListener("change", (e) => {
+    e.stopPropagation();
+    const kind = (e.target as HTMLSelectElement).value as Kind | "";
+    chosenParts.add("kind");
+    openPart = "";
+    const next = kind ? styleFrom({ ...piece, material: look.material }, source.about, kind) : null;
+    look = { ...look, style: next?.style, outline: next?.outline ?? look.outline };
+    // The reader was asked about something else, so it may be asked again.
+    chosenParts.clear();
+    draw();
+  }, on);
+  let spin: { pointer: number; x: number; turn: number } | null = null;
+  model.addEventListener("pointerdown", (e) => { spin = { pointer: e.pointerId, x: e.clientX, turn }; model.setPointerCapture(e.pointerId); }, on);
+  model.addEventListener("pointermove", (e) => { if (spin?.pointer === e.pointerId) { turn = spin.turn - (e.clientX - spin.x) * 0.7; void drawPiece(); } }, on);
+  for (const type of ["pointerup", "pointercancel"] as const) model.addEventListener(type, () => { spin = null; }, on);
+
   function draw() {
     stage.querySelector("canvas")?.remove();
     stage.hidden = !photo;
@@ -234,6 +394,11 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     drawArea();
     drawForm();
     drawPreview();
+    $("#design-shape").hidden = rug;
+    if (rug) return;
+    $<HTMLButtonElement>("#design-read").hidden = !photo || !look.style;
+    drawParts();
+    void drawPiece();
   }
   const area = (): Sample => {
     if (rug) return { photo: photo!, quad: photo!.quad.map((p) => [...p]) as Quad, use: "whole" };
@@ -254,8 +419,8 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
       const next = await load(from);
       if (turn !== latest || !dialog.open) return;
       photo = next;
-      const material = look.material;
-      look = { ...lookOf(next, piece, source.about), ...(material ? { material } : {}) };
+      const { material, style, outline } = look;
+      look = { ...lookOf(next, piece, source.about), ...(material ? { material } : {}), ...(style ? { style, outline } : {}) };
       if (rug) look.sample = area();
       say(rug ? (next.fill > 0.74 ? "Check that the outline follows the rug. Drag its corners if not." : "Drag the four corners onto the rug's corners.") : "");
       for (const b of strip.children) b.setAttribute("aria-pressed", String((b as HTMLElement).dataset.n === String(photos.indexOf(from))));
@@ -300,16 +465,20 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     if (t.name === "material") look.material = (t.value || undefined) as Material | undefined;
     if (t.name === "inches" && look.sample && t.valueAsNumber > 0) look.sample.inches = t.valueAsNumber;
     if (t.name === "pattern") {
+      look.kept = undefined;
       look.sample = t.checked && photo ? area() : undefined;
-      say(t.checked ? (rug ? "Drag the four corners onto the rug's corners." : "Drag the square over a flat, evenly lit part of its fabric or wood.") : "");
-      draw();
+      say(look.sample ? (rug ? "Drag the four corners onto the rug's corners." : "Drag the square over a flat, evenly lit part of its fabric or wood.") : "");
+      return draw();
     }
+    if (t.name !== "inches") void drawPiece();
   }, on);
   form.addEventListener("click", (e) => {
     const pick = (e.target as HTMLElement).dataset?.pick as "color" | "accent" | undefined;
     if (!pick) return;
     picking = picking === pick ? null : pick;
     say(picking ? "Tap the photo where that color is." : "");
+    // On a phone the photo is far above the colors.
+    if (picking) { pickedFrom = e.target as HTMLElement; stage.scrollIntoView({ block: "nearest" }); }
     drawForm();
   }, on);
   stage.addEventListener("click", (e) => {
@@ -323,14 +492,17 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
     data.forEach((v, k) => { if (k % 4 < 3) sum[k % 4] += v; });
     look[picking] = `#${sum.map((v) => Math.round(v / (n * n)).toString(16).padStart(2, "0")).join("")}`;
     picking = null;
+    pickedFrom?.scrollIntoView({ block: "nearest" });
     say("");
     drawForm();
+    void drawPiece();
   }, on);
 
   drawStrip();
   draw();
   say(trouble || start?.note || (photos.length ? "" : "Upload a photo of the product, or paste a screenshot of it here."));
   dialog.showModal();
+  if (start?.reading) void follow(start.reading, photo);
   if (!photo && photos.length) void choose(photos[0]);
   else if (rug && photo && !look.sample) { look.sample = area(); draw(); }
 
@@ -343,7 +515,7 @@ export async function openDesigner(piece: Subject, source: Source, start: Guess 
       latest++;
       stage.replaceChildren();
       strip.replaceChildren();
-      done(chosen && photo ? { look, photo, note: "" } : null);
+      done(chosen ? { look, photo, note: "" } : null);
     }, on);
   });
 }

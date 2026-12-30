@@ -224,6 +224,13 @@
       </div>
       <div id="design-right">
         <p id="design-note" role="status" hidden></p>
+        <div id="design-shape">
+          <canvas id="design-model" width="500" height="380" role="img" aria-label="The piece in 3D. Drag to turn it."></canvas>
+          <small id="design-spin">Drag to turn it</small>
+          <label id="design-kind">What it is <select></select></label>
+          <div id="design-parts"></div>
+          <button type="button" id="design-read">Read the shape from this photo</button>
+        </div>
         <div class="pick"><label>Main color <input name="color" type="color"></label><button type="button" data-pick="color">Pick from photo</button></div>
         <div id="design-accent">
           <label class="inline"><input name="has-accent" type="checkbox"> Different color for legs and trim</label>

@@ -13,7 +13,7 @@ let cookie = "";
 async function start(port: number, secret: string): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "plan-"));
   const child = spawn("node_modules/.bin/wrangler",
-    ["dev", "--port", String(port), "--inspector-port", String(port + 100), "--persist-to", dir, "--var", `APP_PASSWORD:${secret}`],
+    ["dev", "--local", "--port", String(port), "--inspector-port", String(port + 100), "--persist-to", dir, "--var", `APP_PASSWORD:${secret}`],
     { env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" }, stdio: "ignore", detached: true });
   running.push(child);
   const url = `http://localhost:${port}`;
@@ -113,6 +113,8 @@ it("stores designs for signed-in people only", async () => {
   expect((await get("/api/plan-image?id=" + id)).status).toBe(404);
   expect((await fetch(`${url}/api/design?id=${id}`)).status).toBe(401);
   expect((await post("/api/product-photo", { url: "http://127.0.0.1/a.jpg" })).status).toBe(400);
+  expect((await post("/api/recognize", { kind: "seat", name: "Chair", photo: "x" })).status).toBe(400);
+  expect((await post("/api/recognize", {}, "")).status).toBe(401);
   expect((await post("/api/product-photo", { url: "https://example.com/a.jpg" }, "")).status).toBe(401);
 });
 

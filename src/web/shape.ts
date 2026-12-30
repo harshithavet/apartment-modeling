@@ -2,8 +2,8 @@ import type { Shape } from "../core/schema.ts";
 import { flip, localMarks, localOutline, shapeProblem, typicalShape } from "../core/shape.ts";
 import { el, fmt } from "./render.ts";
 
-type Kind = "rect" | "l" | "u" | "corner" | "round";
-const NAMES: Record<Kind, string> = { rect: "Rectangle", l: "L-shape", u: "U-shape", corner: "Corner, angled front", round: "Round" };
+type Kind = "rect" | "l" | "u" | "corner" | "round" | "barrel";
+const NAMES: Record<Kind, string> = { rect: "Rectangle", l: "L-shape", u: "U-shape", corner: "Corner, angled front", round: "Round", barrel: "Rounded back" };
 
 const kindOf = (s?: Shape): Kind => (!s ? "rect" : s.kind !== "sectional" ? s.kind : s.left && s.right ? "u" : "l");
 

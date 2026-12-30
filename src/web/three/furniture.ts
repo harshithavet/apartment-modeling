@@ -1,35 +1,13 @@
 import * as THREE from "three";
 import type { Pt } from "../../core/geometry.ts";
-import type { Item } from "../../core/schema.ts";
 import { localOutline, localParts } from "../../core/shape.ts";
 import { colorIn3D, heightOf, isFixture, materialOf, modelOf } from "../../core/solid.ts";
 import { block, rod, slab } from "./build.ts";
+import { bed as styledBed, storage, table as styledTable } from "./casework.ts";
 import { buildFixture } from "./fixtures.ts";
+import { createKit, fit, inset, shade, split, type Piece } from "./kit.ts";
 import type { Palette, Surface } from "./materials.ts";
-
-type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color" | "accent" | "design">;
-
-const shade = (hex: string, by: number) => {
-  const c = new THREE.Color(hex);
-  // Dark colors are lightened less, so they don't turn gray.
-  const { l } = c.getHSL({ h: 0, s: 0, l: 0 });
-  return `#${(by < 0 ? c.multiplyScalar(1 + by) : c.lerp(new THREE.Color("#ffffff"), by * Math.min(1, l * 1.6))).getHexString()}`;
-};
-const split = (from: number, to: number, each: number): [number, number][] => {
-  const n = Math.max(1, Math.round((to - from) / each));
-  return Array.from({ length: n }, (_, k) => [from + ((to - from) * k) / n, from + ((to - from) * (k + 1)) / n]);
-};
-
-/** Moves each corner of a convex outline inward, `by` inches from both of its edges when they are square. */
-const inset = (outline: Pt[], by: number): Pt[] => outline.map((p, k) => {
-  const to = (q: Pt): Pt => {
-    const long = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
-    const step = Math.min(by, long * 0.4) / long;
-    return [(q[0] - p[0]) * step, (q[1] - p[1]) * step];
-  };
-  const [a, b] = [to(outline[(k + outline.length - 1) % outline.length]), to(outline[(k + 1) % outline.length])];
-  return [p[0] + a[0] + b[0], p[1] + a[1] + b[1]];
-});
+import { seating } from "./seating.ts";
 
 /** A flat picture filling the piece from edge to edge, with the top of the picture at the back. */
 function flat(outline: Pt[], y: number, material: THREE.Material): THREE.Mesh {
@@ -48,6 +26,14 @@ function flat(outline: Pt[], y: number, material: THREE.Material): THREE.Mesh {
 export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
   const model = modelOf(i);
   if (isFixture(model)) return buildFixture(model, i, paint);
+  if (i.style && i.layer !== "floor") {
+    const kit = createKit(i, paint);
+    if (i.style.kind === "seat") seating(kit, i.style);
+    else if (i.style.kind === "table") styledTable(kit, i.style);
+    else if (i.style.kind === "storage") storage(kit, i.style);
+    else styledBed(kit, i.style);
+    return fit(kit);
+  }
   const out = new THREE.Group();
   const add = (...m: THREE.Mesh[]) => { out.add(...m); };
   const H = heightOf(i);

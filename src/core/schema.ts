@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { Style } from "./style.ts";
 import { shapeProblem } from "./shape.ts";
 
 // All lengths are inches. Origin is top-left, x goes right, y goes down.
@@ -62,6 +63,8 @@ export const Shape = z.discriminatedUnion("kind", [
   /** Fits into a corner, with a diagonal front. `side` is how deep the straight ends are. */
   z.strictObject({ kind: z.literal("corner"), side: z.number().min(0).max(10_000) }),
   z.strictObject({ kind: z.literal("round") }),
+  /** A straight front with a rounded back, like a barrel chair. */
+  z.strictObject({ kind: z.literal("barrel") }),
 ]);
 
 export const Item = z.strictObject({
@@ -88,6 +91,8 @@ export const Item = z.strictObject({
   /** Legs, frame or trim. */
   accent: color.optional(),
   design: Design.optional(),
+  /** How the real product is built. Without one, a typical piece of its type is drawn. */
+  style: Style.optional(),
 });
 
 /** A piece kept for adding again later. */
@@ -147,7 +152,7 @@ export const Layout = z
   });
 
 /** Null clears a field that a piece can do without. */
-const changes = Item.omit({ id: true }).partial().extend({ accent: color.nullable().optional(), design: Design.nullable().optional() });
+const changes = Item.omit({ id: true }).partial().extend({ accent: color.nullable().optional(), design: Design.nullable().optional(), style: Style.nullable().optional() });
 
 export const Operation = z.discriminatedUnion("op", [
   z.strictObject({

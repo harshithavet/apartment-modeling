@@ -20,7 +20,7 @@ export function localParts({ width, depth, shape }: Sized): Pt[][] {
     if (shape.right) out.push(box(w - shape.right.width, -d, w, -d + armLength(shape.right, depth)));
     return out;
   }
-  if (shape?.kind === "corner" || shape?.kind === "round") return [localOutline({ width, depth, shape })];
+  if (shape?.kind === "corner" || shape?.kind === "round" || shape?.kind === "barrel") return [localOutline({ width, depth, shape })];
   return [box(-w, -d, w, d)];
 }
 
@@ -44,6 +44,11 @@ export function localOutline({ width, depth, shape }: Sized): Pt[] {
   }
   if (shape?.kind === "round") {
     return Array.from({ length: 48 }, (_, k): Pt => [w * Math.cos((k * Math.PI) / 24), d * Math.sin((k * Math.PI) / 24)]);
+  }
+  if (shape?.kind === "barrel") {
+    const deep = Math.min(depth * 0.8, w);
+    const arc = Array.from({ length: 33 }, (_, k): Pt => [-w * Math.cos((k * Math.PI) / 32), -d + deep - deep * Math.sin((k * Math.PI) / 32)]);
+    return [...arc, [w, d], [-w, d]];
   }
   return box(-w, -d, w, d);
 }
@@ -88,8 +93,8 @@ export function shapeProblem({ width, depth, shape }: Sized): string | null {
 const tidy = (n: number) => Math.round(n * 4) / 4;
 
 /** A typical shape at a given size, to start from when the inner sizes aren't known. */
-export function typicalShape(kind: "rect" | "l" | "u" | "corner" | "round", width: number, depth: number, desk = false): Shape {
-  if (kind === "rect" || kind === "round") return { kind };
+export function typicalShape(kind: "rect" | "l" | "u" | "corner" | "round" | "barrel", width: number, depth: number, desk = false): Shape {
+  if (kind === "rect" || kind === "round" || kind === "barrel") return { kind };
   if (kind === "corner") return { kind, side: tidy(Math.min(width, depth) * 0.4) };
   const back = tidy(Math.min(desk ? 24 : 38, depth * 0.6));
   const arm = { width: tidy(Math.min(desk ? 24 : 36, width * 0.4)) };

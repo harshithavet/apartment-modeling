@@ -6,6 +6,7 @@ import { passwordMatches } from "./auth.ts";
 
 export interface Env {
   APP_PASSWORD?: string;
+  AI?: Ai;
   ASSETS: Fetcher;
   PLAN: DurableObjectNamespace<FloorPlan>;
 }

@@ -171,7 +171,7 @@ export function readStructured(data: unknown): { name?: string; sizes: Size[]; p
 const KINDS: [RegExp, string][] = [
   [/\brug\b/i, "rug"], [/night ?stand|bedside/i, "nightstand"], [/dresser|chest of drawers|\bchest\b/i, "dresser"],
   [/tv stand|media (console|stand)|entertainment/i, "tv-stand"], [/coffee table|cocktail table|ottoman/i, "coffee-table"],
-  [/book ?(shelf|case)/i, "bookshelf"], [/\bdesk\b/i, "desk"], [/dining table|kitchen table/i, "dining-table"],
+  [/book ?(shelf|case)/i, "bookshelf"], [/\bdesk\b(?!(?: \w+)? chair)/i, "desk"], [/dining table|kitchen table/i, "dining-table"],
   [/sofa|couch|loveseat|sectional|settee/i, "sofa"], [/recliner|arm ?chair|accent chair|swivel chair|chair and a half/i, "armchair"],
   [/chair|stool/i, "chair"], [/\bbed\b/i, "bed"],
 ];

@@ -186,7 +186,7 @@ export function colors(p: Picture, c: Cutout): { main: string; accent?: string }
   const shown = (g: { dots: Dot[]; lab: RGB }) => {
     const pure = g.dots.filter((d) => Math.hypot(d.lab[1] - g.lab[1], d.lab[2] - g.lab[2]) < 7);
     const list = pure.length > 5 ? pure : g.dots;
-    const s = [...list].sort((a, b) => a.lab[0] - b.lab[0]).slice(Math.floor(list.length * 0.5), Math.ceil(list.length * 0.8));
+    const s = [...list].sort((a, b) => a.lab[0] - b.lab[0]).slice(Math.floor(list.length * 0.35), Math.ceil(list.length * 0.65));
     return hex([0, 1, 2].map((q) => s.reduce((n, d) => n + d.rgb[q], 0) / s.length) as RGB);
   };
   const [main] = groups(dots);

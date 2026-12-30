@@ -12,6 +12,8 @@
     // The Worker checks the password before any page is served.
     "run_worker_first": true
   },
+  // Works out how a product is built from its photo. The free plan has a daily allowance and never charges.
+  "ai": { "binding": "AI" },
   "durable_objects": { "bindings": [{ "name": "PLAN", "class_name": "FloorPlan" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["FloorPlan"] }]
 }
