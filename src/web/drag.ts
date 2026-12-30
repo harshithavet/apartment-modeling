@@ -35,7 +35,7 @@ export function snap(l: Layout, item: Item, reach: number): { x: number; y: numb
       if (Math.abs(y1 - y2) < 0.01 && Math.min(x1, x2) < b.right && Math.max(x1, x2) > b.left) ys.push(y1 - t, y1 + t);
     }
     for (const o of [...l.furniture, ...l.fixtures]) {
-      if (o.id === item.id || o.layer === "floor") continue;
+      if (o.id === item.id || o.layer === "floor" || o.lift) continue;
       for (const c of parts(o).map(boxOf)) {
         // Only line up with pieces that are close by.
         if (c.left - 24 > b.right || c.right + 24 < b.left || c.top - 24 > b.bottom || c.bottom + 24 < b.top) continue;

@@ -5,7 +5,7 @@ A to-scale 2D floor plan with draggable furniture, shared live between devices. 
 ## Put it online
 
 1. In the [Cloudflare dashboard](https://dash.cloudflare.com), create a Worker by importing this repository. Keep the name `apartment-modeling`, which must match `name` in `wrangler.jsonc`. The deploy command is `npx wrangler deploy`; no build command is needed.
-2. In the Worker's settings, add a **Secret** named `APP_PASSWORD` with at least 12 characters.
+2. In the Worker's settings, add a **Secret** named `APP_PASSWORD` with at least 12 characters. Choose the type **Secret**, not Text, so an update can never erase or show it.
 3. Open the Worker's `workers.dev` link and sign in.
 
 Until step 2 is done, the app only shows a setup message. Everyone who has the link and password can edit. Changing the password signs everyone out. Every push to `main` deploys again and keeps the saved layout.
@@ -47,6 +47,8 @@ Press **3D** at the top. It is the same apartment, so anything you move shows up
 - **Stand inside** puts you at eye level. Drag to look around and tap the floor to walk.
 - **Finishes** changes the wall color, trim, floor and ceiling height. Until you set them, they are placeholders, and the ceiling is assumed to be 9 ft.
 - Select a piece to set its height and material. Pieces from a store use the store's height when it is given; others use a typical one.
+
+**Load 3D details** adds a kitchen, bathrooms, closet doors and matching finishes from a details file made for your floor plan. It leaves your furniture alone, and one undo takes it back. The file describes your home, so keep it out of this repository. `src/core/details.ts` has its format.
 
 Pieces match the size, shape and color, not the exact product.
 

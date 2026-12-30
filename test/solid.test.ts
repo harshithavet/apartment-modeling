@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { apply, blankLayout } from "../src/core/operations.ts";
 import { PRESETS } from "../src/core/presets.ts";
 import { Layout, Operation, type Shape } from "../src/core/schema.ts";
-import { DEFAULT_LOOK, heightOf, modelOf, openingHeights, wallBlocks } from "../src/core/solid.ts";
+import { detailEdits } from "../src/core/details.ts";
+import { warnings } from "../src/core/geometry.ts";
+import { DEFAULT_LOOK, heightOf, isFixture, modelOf, openingHeights, wallBlocks } from "../src/core/solid.ts";
 import { footprint } from "../src/core/spaces.ts";
 import { buildFurniture } from "../src/web/three/furniture.ts";
 import { buildStructure } from "../src/web/three/structure.ts";
@@ -132,5 +134,64 @@ describe("finishes and fixtures", () => {
   it("refuses colors and heights that make no sense", () => {
     expect(Operation.safeParse({ op: "set-look", look: { ...DEFAULT_LOOK, wall: "red" } }).success).toBe(false);
     expect(Operation.safeParse({ op: "set-look", look: { ...DEFAULT_LOOK, ceiling: 20 } }).success).toBe(false);
+  });
+});
+
+describe("fixtures in 3D", () => {
+  const kinds: [string, number, number][] = [["base-cabinet", 18, 25], ["sink-cabinet", 33, 25], ["upper-cabinet", 30, 13], ["island", 74, 39], ["backsplash", 90, 0.5], ["range", 30, 26], ["microwave", 30, 16], ["dishwasher", 24, 25], ["fridge", 36, 30], ["vanity", 26, 20], ["toilet", 15, 27], ["tub", 60, 30], ["shower", 60, 32], ["washer-dryer", 28, 28], ["water-heater", 20, 20], ["air-handler", 24, 24], ["folding-door", 68, 9], ["folding-door", 48, 6], ["closet-shelf", 60, 14], ["pendant", 44, 8], ["fan", 52, 52], ["deck", 200, 60], ["railing", 60, 2]];
+
+  it("covers every kind, inside its stated size", () => {
+    for (const [type, width, depth] of kinds) {
+      expect(isFixture(type), type).toBe(true);
+      const item = { type, label: type, layer: "standing" as const, width, depth };
+      const box = new THREE.Box3().setFromObject(buildFurniture(item, paint));
+      const slack = 0.55; // trim, faucets and mirrors may reach a hair past
+      expect(box.min.x, type).toBeGreaterThanOrEqual(-width / 2 - slack);
+      expect(box.max.x, type).toBeLessThanOrEqual(width / 2 + slack);
+      expect(box.min.z, type).toBeGreaterThanOrEqual(-depth / 2 - slack);
+      expect(box.max.z, type).toBeLessThanOrEqual(depth / 2 + slack);
+      expect(box.min.y, type).toBeGreaterThanOrEqual(-0.05);
+      if (!["sink-cabinet", "vanity", "tub"].includes(type)) expect(box.max.y, type).toBeLessThanOrEqual(heightOf(item) + 0.1);
+    }
+  });
+});
+
+describe("3D details for one apartment", () => {
+  const fixture = (id: string, more = {}) => ({ id, type: "island", label: "Island", width: 40, depth: 30, x: 50, y: 60, rotation: 0, layer: "standing" as const, ...more });
+  const details = (at = [40, 0]) => ({ kind: "floor-plan-details", look: DEFAULT_LOOK, fixtures: [fixture("island")], openings: [{ at, changes: { type: "door", hinge: "start", swing: "left", style: "sliding", height: 82 } }] });
+  const run = (l: Layout, ops: Operation[]) => ops.reduce((now, op) => apply(now, op).layout, l);
+
+  it("finds doors by position, and undoing restores everything exactly", () => {
+    const l = room();
+    l.furniture = [fixture("sofa", { type: "sofa", label: "Sofa", x: 150 })];
+    const edits = detailEdits(l, details([41, 1]));
+    const after = run(l, edits.map((e) => e.apply));
+    expect(after.openings[1]).toMatchObject({ id: "win", type: "door", style: "sliding", height: 82, offset: 20, width: 40 });
+    expect(after.furniture).toEqual(l.furniture);
+    expect(after.walls).toEqual(l.walls);
+    const back = run(after, edits.map((e) => e.reverse).reverse());
+    expect({ ...back, revision: 0 }).toEqual({ ...l, revision: 0 });
+  });
+
+  it("refuses details made for another floor plan", () => {
+    expect(() => detailEdits(room(), details([90, 0]))).toThrow("don't match");
+    expect(() => detailEdits(room(), { kind: "floor-plan-details" })).toThrow();
+  });
+
+  it("warns about fixtures on the floor, but not ones above it", () => {
+    const l = room();
+    l.furniture = [fixture("sofa", { type: "sofa", label: "Sofa", x: 52 })];
+    l.fixtures = [fixture("island")];
+    expect(warnings(l).map((w) => w.kind)).toEqual(["overlap"]);
+    l.fixtures = [fixture("fan", { lift: 90 })];
+    expect(warnings(l)).toEqual([]);
+  });
+
+  it("only hinged doors need room to swing", () => {
+    const l = room();
+    l.furniture = [fixture("table", { type: "table", label: "Table", x: 122, width: 20 })];
+    expect(warnings(l).map((w) => w.kind)).toEqual(["door"]);
+    l.openings[0].style = "barn";
+    expect(warnings(l)).toEqual([]);
   });
 });

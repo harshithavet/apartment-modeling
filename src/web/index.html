@@ -143,6 +143,8 @@
         <label>Floor color <input name="floor" type="color"></label>
       </div>
       <label>Ceiling height (in) <input name="ceiling" type="number" min="72" max="240" step="any" required></label>
+      <button type="button" id="load-details">Load 3D details</button>
+      <input id="details-file" type="file" accept=".json,application/json" aria-label="3D details file" hidden>
       <p id="assumed">These are placeholders. The ceiling is assumed to be 9 ft (108 in).</p>
     </form>
     <form id="inspector" hidden>
@@ -188,7 +190,7 @@
     <details id="copies"><summary>Saved copies</summary>
       <p>One copy is kept for each day with changes, up to 30.</p>
       <ul></ul>
-      <a class="button" href="/api/download" download="apartment.json">Download current layout</a>
+      <button type="button" id="download">Download current layout</button>
       <button type="button" id="restore">Restore from a file</button>
       <input id="restore-file" type="file" accept=".json,application/json" aria-label="Layout file" hidden>
     </details>

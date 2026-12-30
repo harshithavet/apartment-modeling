@@ -320,13 +320,17 @@ const planner = createPlanner({
   },
 });
 
-const finishes = createFinishes($<HTMLFormElement>("#finishes"), () => layout, async (op, reverse) => {
-  const saved = await send(op);
-  if (!saved) return null;
-  undo.push(reverse());
+const finishes = createFinishes($<HTMLFormElement>("#finishes"), () => layout, async (edits) => {
+  const done: Operation[] = [];
+  for (const e of edits) {
+    if (!(await send(e.apply))) break;
+    done.unshift(e.reverse);
+  }
+  // Undone together, even if only some of them were saved.
+  if (done.length) undo.push(done);
   draw();
-  return "";
-});
+  return done.length === edits.length;
+}, toast);
 
 const rotate = (item: Item, by: number) => change({ ...item }, { rotation: (item.rotation + by + 360) % 360 });
 
@@ -509,14 +513,23 @@ async function listCopies() {
   const names: string[] = await fetch("/api/backups").then((r) => (r.ok ? r.json() : [])).catch(() => []);
   $("#copies ul").replaceChildren(...names.map((name) => {
     const li = document.createElement("li");
-    const a = document.createElement("a");
-    a.href = `/api/download?backup=${name}`;
-    a.download = `apartment-${name}.json`;
-    a.textContent = name === "before-restore" ? "Before the last restore" : name;
-    li.append(a);
+    const b = Object.assign(document.createElement("button"), { type: "button", className: "link", textContent: name === "before-restore" ? "Before the last restore" : name });
+    b.onclick = async () => {
+      const copy = await fetch(`/api/download?backup=${name}`).then((r) => (r.ok ? r.text() : null)).catch(() => null);
+      if (copy) saveFile(`apartment-${name}.json`, copy);
+      else toast("That copy couldn't be downloaded. Reload the page and try again.");
+    };
+    li.append(b);
     return li;
   }));
 }
+function saveFile(name: string, text: string) {
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([text], { type: "application/json" })), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+}
+// Saved from this page's own copy, so it works even when the server can't be reached.
+$("#download").onclick = () => { if (layout) saveFile("apartment.json", `${JSON.stringify(layout, null, 2)}\n`); };
 copies.addEventListener("toggle", () => { if (copies.open) void listCopies(); });
 const upload = $<HTMLInputElement>("#restore-file");
 $("#restore").onclick = () => upload.click();

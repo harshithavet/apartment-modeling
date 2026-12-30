@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import type { Pt } from "../../core/geometry.ts";
 
+/** How high walls and closet doors are cut when seen from above. */
+export const CUT = 30;
+
 /** Sets texture positions in inches, with the pattern running along the longer side of each face. */
 export function inInches<T extends THREE.BufferGeometry>(geometry: T): T {
   geometry.computeBoundingBox();

@@ -27,7 +27,7 @@ export const Opening = z.strictObject({
   sill: z.number().min(0).max(200).optional(),
   height: z.number().min(1).max(240).optional(),
   /** How a door opens. A plain hinged door if left out. */
-  style: z.enum(["swing", "sliding", "folding"]).optional(),
+  style: z.enum(["swing", "sliding", "folding", "barn"]).optional(),
 });
 
 export const Material = z.enum(["fabric", "leather", "wood", "metal", "glass", "stone", "painted"]);
@@ -38,6 +38,10 @@ export const Look = z.strictObject({
   ceiling: z.number().min(72).max(240),
   wall: color,
   trim: color,
+  /** Handles, hinges and rails. */
+  metal: color.optional(),
+  /** Roller shades on the windows. No shades if left out. */
+  shade: color.optional(),
   floor: Floor,
   areas: z.array(z.strictObject({ x: coord, y: coord, width: size, height: size, floor: Floor })).max(50),
 });
@@ -73,6 +77,8 @@ export const Item = z.strictObject({
   url: z.string().max(4000).regex(/^https:\/\//, "use an https link").optional(),
   shape: Shape.optional(),
   height: z.number().min(0.1).max(120).optional(),
+  /** From the floor to the underside, for things on a wall or ceiling. */
+  lift: z.number().min(0).max(240).optional(),
   material: Material.optional(),
 });
 

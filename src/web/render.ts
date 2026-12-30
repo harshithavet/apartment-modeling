@@ -1,4 +1,4 @@
-import { boxOf, doorSwing, place, wallCorners, wallPieces, wallSlab, type Pt, type Warning } from "../core/geometry.ts";
+import { boxOf, doorSwing, place, swings, wallCorners, wallPieces, wallSlab, type Pt, type Warning } from "../core/geometry.ts";
 import { colorOf } from "../core/presets.ts";
 import type { Item, Layout } from "../core/schema.ts";
 import { localMarks, localOutline } from "../core/shape.ts";
@@ -79,7 +79,7 @@ export function renderStructure(target: Element, l: Layout) {
   for (const o of l.openings) {
     const w = l.walls.find((w) => w.id === o.wallId)!;
     if (o.type === "window") out.push(poly(wallSlab(w, o.offset, o.offset + o.width), "window"));
-    if (o.type === "door") out.push(poly(doorSwing(o, w), "door"));
+    if (o.type === "door") out.push(poly(swings(o) ? doorSwing(o, w) : wallSlab(w, o.offset, o.offset + o.width), o.style === "sliding" ? "window" : "door"));
   }
   for (const r of l.rooms) {
     const xs = r.points.map((p) => p[0]);
@@ -116,7 +116,7 @@ export function renderItems(target: Element, l: Layout, selected: string | null,
   const focused = target.contains(document.activeElement) ? document.activeElement?.getAttribute("data-id") : null;
   const rugsFirst = [...l.furniture].sort((a, b) => Number(a.layer === "standing") - Number(b.layer === "standing"));
   target.replaceChildren(
-    ...l.fixtures.map((i) => drawItem(i, "fixture")),
+    ...l.fixtures.map((i) => drawItem(i, i.lift ? "fixture raised" : "fixture")),
     ...rugsFirst.map((i) => drawItem(i, `${warned.has(i.id) ? "warn" : ""} ${i.id === selected ? "selected" : ""}`)),
   );
   if (focused) target.querySelector<SVGElement>(`[data-id="${focused}"]`)?.focus({ preventScroll: true });

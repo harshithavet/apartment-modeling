@@ -2,6 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "apartment-modeling",
   "main": "src/worker/index.ts",
+  // Keeps variables set on the Cloudflare website when a new version is deployed.
+  "keep_vars": true,
   "compatibility_date": "2026-12-01",
   "build": { "command": "npm run build", "watch_dir": "src" },
   "assets": {

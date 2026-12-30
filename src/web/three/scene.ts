@@ -8,6 +8,7 @@ import { DEFAULT_LOOK } from "../../core/solid.ts";
 import { spaces } from "../../core/spaces.ts";
 import { discard } from "./build.ts";
 import { createCornerShading } from "./corners.ts";
+import type { Seen } from "./fixtures.ts";
 import { buildFurniture } from "./furniture.ts";
 import { createPalette } from "./materials.ts";
 import { buildStructure, type Structure } from "./structure.ts";
@@ -70,6 +71,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
   let structureKey = "";
   let layout: Layout | null = null;
   let selected: string | null = null;
+  let warnedNow = new Set<string>();
   let shown = false;
   let framed = false;
   let queued = false;
@@ -110,6 +112,15 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
       w.full.visible = !low;
       changed = true;
     }
+    // From above, lights and cabinets on cut-down walls would hang in the air over the room.
+    for (const { group } of pieces.values()) for (const part of group.children) {
+      const how = part.userData.seen as Seen | undefined;
+      if (!how) continue;
+      const facing = Math.sin(group.rotation.y) * toward.x + Math.cos(group.rotation.y) * toward.y;
+      const visible = how === "above" ? !eye.on : eye.on || (how === "front" && facing > 0.05 && flat >= 0.15);
+      changed ||= part.visible !== visible;
+      part.visible = visible;
+    }
     return changed;
   }
 
@@ -144,7 +155,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
   function mark(l: Layout, warned: Set<string>) {
     for (const m of [...marks.children]) discard(m);
     for (const i of l.furniture) {
-      if (i.id !== selected && !warned.has(i.id)) continue;
+      if (i.id !== selected && (eye.on || !warned.has(i.id))) continue;
       const color = i.id === selected ? COLORS.selected : COLORS.warned;
       const flat = new THREE.MeshBasicMaterial({ color, toneMapped: false });
       const g = new THREE.Group();
@@ -180,6 +191,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
   function update(l: Layout, chosen: string | null, warned: Set<string>) {
     layout = l;
     selected = chosen;
+    warnedNow = warned;
     if (!shown) return;
     const key = JSON.stringify([l.walls, l.openings, l.look]);
     if (key !== structureKey) {
@@ -205,6 +217,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
       place(p.group, i);
       // Rugs sit just above the floor so the two don't flicker together.
       if (i.layer === "floor") p.group.position.y = 0.12;
+      if (i.lift) p.group.position.y = i.lift;
     }
     mark(l, warned);
     if (!framed) { framed = true; frame(); }
@@ -228,7 +241,10 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
 
   function hitAt(e: PointerEvent): { turn: true } | { id: string; level: number; at: THREE.Vector3 } | null {
     const solidWalls = structure?.walls.map((w) => (w.low.visible ? w.low : w.full)) ?? [];
-    const hits = aim(e).intersectObjects([...marks.children, ...[...pieces.values()].map((p) => p.group), ...solidWalls], true);
+    const hits = aim(e).intersectObjects([...marks.children, ...[...pieces.values()].map((p) => p.group), ...solidWalls], true).filter((h) => {
+      for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    });
     const knob = hits.find((h) => h.object.userData.turn);
     if (knob) return { turn: true };
     for (const h of hits) {
@@ -366,9 +382,10 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
       camera.fov = 38;
     }
     // Inside, the ceiling blocks the sky, so lamps and bounced light take over.
-    scene.environmentIntensity = eye.on ? 0.75 : 0.5;
-    sky.intensity = eye.on ? 1.5 : 0.9;
+    scene.environmentIntensity = eye.on ? 0.68 : 0.5;
+    sky.intensity = eye.on ? 1.3 : 0.9;
     camera.updateProjectionMatrix();
+    if (layout) mark(layout, warnedNow);
     redraw(true);
     return eye.on;
   }

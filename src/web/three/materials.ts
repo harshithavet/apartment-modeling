@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Look, Material } from "../../core/schema.ts";
 
-export type Surface = Material | Look["floor"]["kind"] | "plain" | "grain";
+export type Surface = Material | Look["floor"]["kind"] | "plain" | "grain" | "mosaic";
 /** Hands out a material for a surface and color. Tests use a plain stand-in. */
 export type Palette = (surface: Surface, color: string) => THREE.Material;
 
@@ -33,7 +33,7 @@ function speckle(g: CanvasRenderingContext2D, n: number, random: () => number, l
 
 // Patterns are drawn in light grays and tinted by the material's color. Each repeats every `inches`.
 const PATTERNS: Record<string, { inches: number; pixels: number; bump: number; paint: Paint }> = {
-  planks: { inches: 60, pixels: 1024, bump: 0.15, paint(g, n, random) {
+  planks: { inches: 90, pixels: 1024, bump: 0.15, paint(g, n, random) {
     const rows = 12;
     const h = n / rows;
     for (let r = 0; r < rows; r++) {
@@ -44,7 +44,7 @@ const PATTERNS: Record<string, { inches: number; pixels: number; bump: number; p
         g.rect(x, r * h, w, h);
         g.clip();
         const seed = Math.sin(r * 91.7 + (Math.abs(w - n * 0.55) < 1 ? 1 : 2) * 37.3) * 0.5 + 0.5; // a board looks the same where it wraps
-        g.fillStyle = gray(0.8 + seed * 0.2);
+        g.fillStyle = gray(0.74 + seed * 0.26);
         g.fillRect(x, r * h, w, h);
         streaks(g, x, r * h, w, h, random, 14);
         g.strokeStyle = gray(0.25, 0.55);
@@ -65,6 +65,14 @@ const PATTERNS: Record<string, { inches: number; pixels: number; bump: number; p
     for (const x of [0, 1]) for (const y of [0, 1]) {
       g.fillStyle = gray(0.94 + random() * 0.06);
       g.fillRect((x * n) / 2 + 3, (y * n) / 2 + 3, n / 2 - 6, n / 2 - 6);
+    }
+  } },
+  mosaic: { inches: 16, pixels: 512, bump: 0.05, paint(g, n, random) {
+    g.fillStyle = gray(0.86);
+    g.fillRect(0, 0, n, n);
+    for (let x = 0; x < 4; x++) for (let y = 0; y < 4; y++) {
+      g.fillStyle = gray(0.92 + random() * 0.08);
+      g.fillRect((x * n) / 4 + 2, (y * n) / 4 + 2, n / 4 - 4, n / 4 - 4);
     }
   } },
   weave: { inches: 6, pixels: 256, bump: 0.6, paint(g, n, random) {
@@ -99,6 +107,7 @@ const SURFACES: Record<Surface, { pattern?: string; roughness: number; metalness
   painted: { roughness: 0.6 },
   plain: { roughness: 0.92 },
   tile: { pattern: "tile", roughness: 0.35 },
+  mosaic: { pattern: "mosaic", roughness: 0.25 },
   carpet: { pattern: "pile", roughness: 1 },
   concrete: { pattern: "stone", roughness: 0.75 },
 };

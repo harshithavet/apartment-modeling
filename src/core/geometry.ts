@@ -91,6 +91,9 @@ export function wallPieces(l: Layout, w: Wall): Pt[][] {
   return out;
 }
 
+/** Whether a door turns on hinges. Sliding, folding and barn doors need no room to swing. */
+export const swings = (o: Opening): boolean => o.type === "door" && (o.style ?? "swing") === "swing";
+
 /** Area swept by a door: hinge point first, then the arc from closed to open. */
 export function doorSwing(o: Opening, w: Wall): Pt[] {
   const { at } = axis(w);
@@ -129,11 +132,11 @@ export function structureAt(l: Layout, p: Pt, reach: number): { wall: Wall; alon
 
 export function warnings(l: Layout): Warning[] {
   const out: Warning[] = [];
-  const solid = [...l.furniture, ...l.fixtures].filter((i) => i.layer === "standing");
+  const solid = [...l.furniture, ...l.fixtures].filter((i) => i.layer === "standing" && !i.lift);
   const walls = l.walls.flatMap((w) => wallPieces(l, w));
   const doors = l.openings.flatMap((o) => {
     const w = l.walls.find((w) => w.id === o.wallId);
-    return o.type === "door" && w ? [{ id: o.id, area: doorSwing(o, w) }] : [];
+    return swings(o) && w ? [{ id: o.id, area: doorSwing(o, w) }] : [];
   });
   l.furniture.forEach((i) => {
     const shape = parts(i);

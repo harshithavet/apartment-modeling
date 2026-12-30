@@ -2,8 +2,9 @@ import * as THREE from "three";
 import type { Pt } from "../../core/geometry.ts";
 import type { Item } from "../../core/schema.ts";
 import { localOutline, localParts } from "../../core/shape.ts";
-import { colorIn3D, heightOf, materialOf, modelOf } from "../../core/solid.ts";
+import { colorIn3D, heightOf, isFixture, materialOf, modelOf } from "../../core/solid.ts";
 import { block, rod, slab } from "./build.ts";
+import { buildFixture } from "./fixtures.ts";
 import type { Palette, Surface } from "./materials.ts";
 
 type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color">;
@@ -30,6 +31,8 @@ const inset = (outline: Pt[], by: number): Pt[] => outline.map((p, k) => {
 
 /** Builds a piece centered on 0, 0 with its front toward +z, inside its width, depth and height. */
 export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
+  const model = modelOf(i);
+  if (isFixture(model)) return buildFixture(model, i, paint);
   const out = new THREE.Group();
   const add = (...m: THREE.Mesh[]) => { out.add(...m); };
   const H = heightOf(i);
@@ -42,7 +45,6 @@ export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
   const [w, d] = [i.width / 2, i.depth / 2];
   const outline = localOutline(i);
   const plain = !i.shape || i.shape.kind === "rect";
-  const model = modelOf(i);
 
   /** Legs near the corners, or one pedestal under a round top. */
   function legs(top: number, thick: number, material = main) {
