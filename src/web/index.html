@@ -96,6 +96,11 @@
         </div>
         <label>Height (in), if known <input name="height" type="number" min="0.1" max="120" step="any" list="loose"></label>
         <div id="found-shape"></div>
+        <div id="found-design" hidden>
+          <div id="found-look"></div>
+          <p id="found-note" role="status" hidden></p>
+          <button type="button" id="adjust">Adjust design</button>
+        </div>
         <datalist id="loose"></datalist>
         <button class="primary">Add to plan</button>
       </form>
@@ -165,6 +170,7 @@
       </div>
       <label>Rotation (°) <input name="rotation" type="number" min="0" max="359.99" step="any" required></label>
       <label class="inline">Color <input name="color" type="color"></label>
+      <button type="button" id="match">Match design</button>
       <a id="product" target="_blank" rel="noopener noreferrer" hidden>Open product page</a>
       <label class="inline"><input name="floor" type="checkbox"> Lies flat, like a rug</label>
       <div class="row">
@@ -206,6 +212,35 @@
     </details>
   </aside>
 </main>
+<dialog id="designer" aria-labelledby="design-title">
+  <form method="dialog">
+    <h2 id="design-title">Design</h2>
+    <div id="design-body">
+      <div id="design-left">
+        <div id="design-stage" hidden></div>
+        <div id="design-photos" role="group" aria-label="Photos"></div>
+        <button type="button" id="design-upload">Upload or take a photo</button>
+        <input id="design-file" type="file" accept="image/*" aria-label="Photo of the product" hidden>
+      </div>
+      <div id="design-right">
+        <p id="design-note" role="status" hidden></p>
+        <div class="pick"><label>Main color <input name="color" type="color"></label><button type="button" data-pick="color">Pick from photo</button></div>
+        <div id="design-accent">
+          <label class="inline"><input name="has-accent" type="checkbox"> Different color for legs and trim</label>
+          <div class="pick"><label>Legs and trim <input name="accent" type="color"></label><button type="button" data-pick="accent">Pick from photo</button></div>
+        </div>
+        <label id="design-material">Material <select name="material"><option value="">Not sure</option><option value="fabric">Fabric</option><option value="leather">Leather</option><option value="wood">Wood</option><option value="metal">Metal</option><option value="glass">Glass</option><option value="stone">Stone</option><option value="painted">Painted</option></select></label>
+        <label class="inline"><input name="pattern" type="checkbox"> <span id="design-pattern-name"></span></label>
+        <label id="design-inches">Width of the sample (in) <input name="inches" type="number" min="0.5" max="200" step="any"></label>
+        <div id="design-preview" hidden></div>
+      </div>
+    </div>
+    <div id="design-buttons">
+      <button type="button" id="design-cancel">Cancel</button>
+      <button type="button" class="primary" id="design-use">Use this design</button>
+    </div>
+  </form>
+</dialog>
 <script type="module" src="./main.ts"></script>
 </body>
 </html>

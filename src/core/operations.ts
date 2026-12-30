@@ -42,10 +42,13 @@ function changeFurniture(l: Layout, op: FurnitureOp): Item {
   const item = l.furniture.find((i) => i.id === op.id);
   if (!item) throw new ConflictError(`no furniture with id "${op.id}"`);
   for (const [k, v] of Object.entries(op.expected ?? {})) {
-    if (!same(item[k as keyof Item], v)) throw new ConflictError(`${item.label} was changed by someone else (${k})`);
+    if (!same(item[k as keyof Item] ?? null, v ?? null)) throw new ConflictError(`${item.label} was changed by someone else (${k})`);
   }
   if (op.op === "remove") l.furniture.splice(l.furniture.indexOf(item), 1);
-  else if (op.op === "update") Object.assign(item, op.changes);
+  else if (op.op === "update") {
+    Object.assign(item, op.changes);
+    for (const [k, v] of Object.entries(op.changes)) if (v === null) delete item[k as keyof Item];
+  }
   else {
     item.x = op.x ?? item.x;
     item.y = op.y ?? item.y;

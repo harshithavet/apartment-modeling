@@ -3,15 +3,17 @@ import { colorOf, PRESETS } from "../core/presets.ts";
 import type { Item, Layout, Operation, Piece } from "../core/schema.ts";
 import { same } from "../core/shape.ts";
 import { colorIn3D, heightOf, materialOf } from "../core/solid.ts";
+import { guess, openDesigner, save } from "./designer.ts";
 import { round, snap } from "./drag.ts";
 import { createFinishes } from "./finishes.ts";
 import { createPlanner } from "./planner.ts";
 import { fmt, renderBackdrop, renderItems, renderSizes, renderStructure } from "./render.ts";
+import { readProduct } from "./product.ts";
 import { createShapeEditor } from "./shape.ts";
 import { createStoreImport } from "./store.ts";
 import type { Scene } from "./three/scene.ts";
 
-type Changes = Partial<Omit<Item, "id">>;
+type Changes = Extract<Operation, { op: "update" }>["changes"];
 type NewItem = Extract<Operation, { op: "add" }>["item"];
 
 const $ = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel)!;
@@ -235,7 +237,7 @@ const pick = (item: Item, keys: string[]): Changes => Object.fromEntries(keys.ma
 async function change(before: Item, changes: Changes) {
   const keys = Object.keys(changes).filter((k) => !same(changes[k as keyof Changes], before[k as keyof Item]));
   if (!keys.length) return sync();
-  const next = pick({ ...before, ...changes }, keys);
+  const next = pick({ ...before, ...changes } as Item, keys);
   const old = pick(before, keys);
   const item = find(before.id);
   if (item) Object.assign(item, next);
@@ -246,6 +248,8 @@ async function change(before: Item, changes: Changes) {
     if ("shape" in old) old.shape ??= { kind: "rect" };
     if ("height" in old) old.height ??= heightOf(before);
     if ("material" in old) old.material ??= materialOf(before);
+    if ("accent" in old) old.accent ??= null;
+    if ("design" in old) old.design ??= null;
     undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }
@@ -444,6 +448,33 @@ const shapeEditor = createShapeEditor($("#item-shape"), {
   desk: () => /desk/i.test(find(selected)?.label ?? ""),
   onChange: (shape) => { const i = find(inspector.dataset.id ?? null); if (i) void change({ ...i }, { shape }); },
 });
+/** Finds the product's photos again from its link, or asks for one, and dresses the selected piece. */
+$("#match").onclick = async () => {
+  const item = find(selected);
+  if (!item) return;
+  const button = $<HTMLButtonElement>("#match");
+  const source = { photos: [] as string[], about: "" };
+  let trouble = "";
+  button.disabled = true;
+  button.textContent = "Reading photos…";
+  try {
+    if (item.url) {
+      const res = await fetch("/api/product", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: item.url }) }).catch(() => null);
+      if (res?.ok) Object.assign(source, readProduct(await res.text(), item.url));
+      if (!source.photos.length) trouble = "The store's photos couldn't be read. Upload a photo of the product, or paste a screenshot of it here.";
+    }
+    const start = source.photos.length ? await guess(item, source).catch(() => null) : null;
+    const chosen = await openDesigner(item, source, start, trouble);
+    const now = find(item.id);
+    if (!chosen || !now) return;
+    await change({ ...now }, await save(chosen.look, now));
+  } catch (e) {
+    toast((e as Error).message);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Match design";
+  }
+};
 $("#save-piece").onclick = async () => {
   const i = find(selected);
   if (i && (await savePiece(asPiece(i)))) { draw(); toast(`${i.label} is in My furniture.`); }
@@ -552,11 +583,12 @@ upload.addEventListener("change", async () => {
   void listCopies();
 });
 
-function pieceButton(p: Pick<Piece, "label" | "width" | "depth"> & { color: string }): HTMLButtonElement {
+function pieceButton(p: Pick<Piece, "label" | "width" | "depth" | "design"> & { color: string }): HTMLButtonElement {
   const b = document.createElement("button");
   const chip = document.createElement("i");
   const dims = document.createElement("small");
   chip.style.background = p.color;
+  if (p.design) { chip.className = "pattern"; chip.style.backgroundImage = `url("/api/design?id=${p.design.imageId}")`; }
   dims.textContent = `${fmt(p.width)} × ${fmt(p.depth)}`;
   b.append(chip, Object.assign(document.createElement("span"), { textContent: p.label }), dims);
   return b;

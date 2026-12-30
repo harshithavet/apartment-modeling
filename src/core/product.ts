@@ -131,7 +131,7 @@ export function findSizes(raw: string): Size[] {
 const UNIT_CODES: Record<string, string> = { INH: "in", FOT: "ft", CMT: "cm", MMT: "mm" };
 
 /** Reads schema.org Product data, which many stores embed for search engines. */
-export function readStructured(data: unknown): { name?: string; sizes: Size[] } {
+export function readStructured(data: unknown): { name?: string; sizes: Size[]; photos: string[]; about: string } {
   const products: Record<string, unknown>[] = [];
   const walk = (v: unknown, depth = 0) => {
     if (depth > 8 || !v || typeof v !== "object") return;
@@ -157,7 +157,15 @@ export function readStructured(data: unknown): { name?: string; sizes: Size[] } 
     sizes.push(...findSizes(stated).map((s) => ({ ...s, score: s.score + 5 })));
   }
   const name = products.map((p) => p.name).find((n) => typeof n === "string") as string | undefined;
-  return { name, sizes };
+  // Pages often describe other products too. The first one is the page's own.
+  const own = products[0] ?? {};
+  const address = (v: unknown): string[] => {
+    if (typeof v === "string") return [v];
+    const o = (v ?? {}) as Record<string, unknown>;
+    return [o.contentUrl, o.url, o.src].filter((x) => typeof x === "string").slice(0, 1) as string[];
+  };
+  const words = [own.description, own.material, own.color].flat().filter((x) => typeof x === "string");
+  return { name, sizes, photos: [own.image].flat().flatMap(address), about: words.join("\n") };
 }
 
 const KINDS: [RegExp, string][] = [

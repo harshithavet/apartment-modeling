@@ -1,3 +1,4 @@
+import { pickPhotos, type PhotoLink } from "../core/photos.ts";
 import { findSizes, readStructured, type Size } from "../core/product.ts";
 
 const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "HEAD"]);
@@ -15,14 +16,29 @@ function textOf(node: Node, out: string[]) {
   }
 }
 
+/** Every picture a page refers to, with the names of the elements around it. */
+function photoLinks(doc: Document): PhotoLink[] {
+  return [...doc.querySelectorAll("img, source, [data-zoom], [data-zoom-image], a[href*='.jpg']")].flatMap((e) => {
+    const names: string[] = [];
+    for (let p: Element | null = e, n = 0; p && p !== doc.body && n < 7; p = p.parentElement, n++) names.push(p.tagName, p.id, p.getAttribute("class") ?? "");
+    const set = e.getAttribute("srcset") ?? e.getAttribute("data-srcset") ?? "";
+    const urls = [e.getAttribute("data-zoom"), e.getAttribute("data-zoom-image"), e.getAttribute("href"), e.getAttribute("data-src"), e.getAttribute("src"), set.split(/,\s+/).pop()!.trim().split(/\s/)[0]];
+    // The first usable address is enough: the others are the same picture in other sizes.
+    const url = urls.find((u) => u && !u.startsWith("data:"));
+    return url ? [{ url, alt: e.getAttribute("alt") ?? "", around: names.join(" ").toLowerCase() }] : [];
+  });
+}
+
+export type Product = { name: string; sizes: Size[]; text: string; photos: string[]; about: string };
+
 /** Finds the name and possible sizes in a page's HTML. Nothing in it runs or loads. */
-export function readProduct(html: string): { name: string; sizes: Size[]; text: string } {
+export function readProduct(html: string, link = "https://store.example"): Product {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const structured = [...doc.querySelectorAll('script[type="application/ld+json"]')].map((s) => {
     try {
       return readStructured(JSON.parse(s.textContent!));
     } catch {
-      return { sizes: [] }; // stores do publish broken data
+      return { name: undefined, sizes: [], photos: [], about: "" }; // stores do publish broken data
     }
   });
   const out: string[] = [];
@@ -38,8 +54,13 @@ export function readProduct(html: string): { name: string; sizes: Size[]; text: 
   }
   sizes.sort((a, b) => b.score - a.score);
   const named = structured.map((s) => s.name).find(Boolean) ?? (meta("og:title") || doc.querySelector("h1")?.textContent || doc.title);
+  const name = cleanName(named);
+  const main = [structured.find((s) => s.photos.length)?.photos ?? [], meta("og:image:secure_url") || meta("og:image"), meta("twitter:image")].flat().filter(Boolean);
+  const links = [...main.map((url) => ({ url, alt: "", around: "", main: true })), ...photoLinks(doc)];
   return {
-    name: cleanName(named),
+    name,
+    photos: pickPhotos(links, link, name),
+    about: [structured.find((s) => s.about)?.about ?? "", meta("og:description"), meta("description")].join("\n"),
     sizes: sizes.filter((s, i) => sizes.findIndex((o) => o.width === s.width && o.depth === s.depth) === i).slice(0, 6),
     text,
   };

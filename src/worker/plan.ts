@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { MANY_DESIGNS, unusedDesigns } from "../core/design.ts";
 import { apply, blankLayout, ConflictError, mergeLibrary, parse } from "../core/operations.ts";
 import { Layout, type Item } from "../core/schema.ts";
 import { passwordMatches } from "./auth.ts";
@@ -81,6 +82,32 @@ export class FloorPlan extends DurableObject<Env> {
 
   async image(id: string): Promise<Uint8Array | null> {
     return (await this.ctx.storage.get<Uint8Array>(`image:${id}`)) ?? null;
+  }
+
+  /** Pictures of real products. One stays as long as the plan, My furniture or a saved copy uses it. */
+  async addDesign(bytes: Uint8Array): Promise<string> {
+    const id = `${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+    await this.ctx.storage.put(`design:${id}`, bytes);
+    await this.tidyDesigns(id);
+    return id;
+  }
+
+  private async tidyDesigns(added: string) {
+    // Names are kept apart from the pictures, so this never reads every picture.
+    const names = (await this.ctx.storage.get<string[]>("designs")) ?? [];
+    let kept = [...names, added];
+    if (kept.length > MANY_DESIGNS) {
+      const copies = await this.ctx.storage.list({ prefix: "backup:" });
+      const text = JSON.stringify([await this.layout(), await this.ctx.storage.get("before-restore"), ...copies.values()]);
+      const old = unusedDesigns(kept, text, Date.now()).slice(0, 100); // storage deletes at most 128 at once
+      if (old.length) await this.ctx.storage.delete(old.map((id) => `design:${id}`));
+      kept = kept.filter((id) => !old.includes(id));
+    }
+    await this.ctx.storage.put("designs", kept);
+  }
+
+  async design(id: string): Promise<Uint8Array | null> {
+    return (await this.ctx.storage.get<Uint8Array>(`design:${id}`)) ?? null;
   }
 
   /** Newest first. Each is the last version of a day on which something changed. */

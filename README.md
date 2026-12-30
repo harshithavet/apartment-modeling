@@ -39,6 +39,12 @@ The app tries to read any store link; there is no list of allowed stores. Some s
 
 When a page lists each piece of a sectional or desk, the shape is worked out from those. Otherwise the inner sizes are typical ones, marked as estimated.
 
+## Match a product's design
+
+Adding a piece from a store also reads its photos: a rug gets its real pattern, in 2D and 3D, and other pieces get their main color, leg color and material. **Adjust design** opens the photos, where you can choose another one, drag a rug's corners, pick a color by tapping, or repeat a sample of the fabric. For a piece that is already in the plan, select it and press **Match design**. If a store blocks its photos, upload one or paste a screenshot.
+
+The pictures are stored in Cloudflare next to the layout, and kept while the plan, My furniture or a saved copy uses them. A downloaded layout file refers to them but does not include them. Lighting and screens change colors, so order a swatch before relying on an exact match.
+
 ## See it in 3D
 
 Press **3D** at the top. It is the same apartment, so anything you move shows up in the flat plan too.

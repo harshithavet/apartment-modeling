@@ -46,6 +46,11 @@ export const Look = z.strictObject({
   areas: z.array(z.strictObject({ x: coord, y: coord, width: size, height: size, floor: Floor })).max(50),
 });
 
+const pictureId = z.string().regex(/^\d{13}-[0-9a-f]{8}$/);
+
+/** A saved picture of the real product: all of a rug, or a sample of a fabric that repeats every `inches`. */
+export const Design = z.strictObject({ imageId: pictureId, use: z.enum(["whole", "swatch"]), inches: size.optional() });
+
 /** `length` runs from the back edge to the front, and is the full depth if left out. */
 const Arm = z.strictObject({ width: size, length: size.optional() });
 
@@ -80,6 +85,9 @@ export const Item = z.strictObject({
   /** From the floor to the underside, for things on a wall or ceiling. */
   lift: z.number().min(0).max(240).optional(),
   material: Material.optional(),
+  /** Legs, frame or trim. */
+  accent: color.optional(),
+  design: Design.optional(),
 });
 
 /** A piece kept for adding again later. */
@@ -87,7 +95,7 @@ export const Piece = Item.omit({ x: true, y: true, rotation: true });
 
 /** An uploaded picture of the floor plan, scaled so it can be traced. */
 export const Background = z.strictObject({
-  imageId: z.string().regex(/^\d{13}-[0-9a-f]{8}$/),
+  imageId: pictureId,
   /** Top-left corner. */
   x: coord,
   y: coord,
@@ -138,7 +146,8 @@ export const Layout = z
     }
   });
 
-const changes = Item.omit({ id: true }).partial();
+/** Null clears a field that a piece can do without. */
+const changes = Item.omit({ id: true }).partial().extend({ accent: color.nullable().optional(), design: Design.nullable().optional() });
 
 export const Operation = z.discriminatedUnion("op", [
   z.strictObject({
@@ -176,6 +185,7 @@ export type Layout = z.infer<typeof Layout>;
 export type Item = z.infer<typeof Item>;
 export type Piece = z.infer<typeof Piece>;
 export type Material = z.infer<typeof Material>;
+export type Design = z.infer<typeof Design>;
 export type Look = z.infer<typeof Look>;
 export type Shape = z.infer<typeof Shape>;
 export type Wall = z.infer<typeof Wall>;

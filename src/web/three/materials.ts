@@ -1,9 +1,11 @@
 import * as THREE from "three";
-import type { Look, Material } from "../../core/schema.ts";
+import type { Design, Look, Material } from "../../core/schema.ts";
 
-export type Surface = Material | Look["floor"]["kind"] | "plain" | "grain" | "mosaic";
-/** Hands out a material for a surface and color. Tests use a plain stand-in. */
-export type Palette = (surface: Surface, color: string) => THREE.Material;
+export type Surface = Material | Look["floor"]["kind"] | "plain" | "grain" | "mosaic" | Tufts;
+/** Layers of a deep rug, from low to high. Higher ones have wider gaps. */
+type Tufts = "tufts-0" | "tufts-1" | "tufts-2" | "tufts-3" | "tufts-4";
+/** Hands out a material for a surface and color, or one showing a stored picture. Tests use a plain stand-in. */
+export type Palette = (surface: Surface, color: string, design?: Design) => THREE.Material;
 
 type Paint = (g: CanvasRenderingContext2D, n: number, random: () => number) => void;
 
@@ -84,6 +86,21 @@ const PATTERNS: Record<string, { inches: number; pixels: number; bump: number; p
     }
   } },
   pile: { inches: 10, pixels: 256, bump: 1.2, paint: (g, n, random) => speckle(g, n, random, 0.72) },
+  tufts: { inches: 9, pixels: 256, bump: 1.5, paint(g, n, random) {
+    g.fillStyle = "#000";
+    g.fillRect(0, 0, n, n);
+    for (let k = 0; k < 2600; k++) {
+      const [x, y, r] = [random() * n, random() * n, 2.5 + random() * 2.5];
+      for (const dx of [-n, 0, n]) for (const dy of [-n, 0, n]) {
+        if (x + dx < -r || x + dx > n + r || y + dy < -r || y + dy > n + r) continue;
+        const soft = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r);
+        soft.addColorStop(0, "rgb(255 255 255 / .8)");
+        soft.addColorStop(1, "rgb(255 255 255 / 0)");
+        g.fillStyle = soft;
+        g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      }
+    }
+  } },
   stone: { inches: 60, pixels: 512, bump: 0, paint(g, n, random) {
     g.fillStyle = gray(0.97);
     g.fillRect(0, 0, n, n);
@@ -110,9 +127,12 @@ const SURFACES: Record<Surface, { pattern?: string; roughness: number; metalness
   mosaic: { pattern: "mosaic", roughness: 0.25 },
   carpet: { pattern: "pile", roughness: 1 },
   concrete: { pattern: "stone", roughness: 0.75 },
+  "tufts-0": { roughness: 1 }, "tufts-1": { roughness: 1 }, "tufts-2": { roughness: 1 }, "tufts-3": { roughness: 1 }, "tufts-4": { roughness: 1 },
 };
 
-export function createPalette(anisotropy: number): Palette {
+/** `loaded` runs when a picture arrives. `keep` frees pictures no piece uses any more. */
+export function createPalette(anisotropy: number, loaded: () => void): { paint: Palette; keep: (used: Set<string>) => void } {
+  const pictures = new Map<string, { texture: THREE.Texture; materials: THREE.Material[] }>();
   const textures = new Map<string, THREE.Texture>();
   const made = new Map<string, THREE.Material>();
 
@@ -132,7 +152,51 @@ export function createPalette(anisotropy: number): Palette {
     return t;
   }
 
-  return (surface, color) => {
+  /** The real product's surface: a whole rug, or a sample that repeats, mirrored so its edges don't show. */
+  function pictured(surface: Surface, color: string, design: Design): THREE.Material {
+    const id = JSON.stringify(design);
+    let p = pictures.get(id);
+    if (!p) {
+      const entry = { texture: new THREE.Texture(), materials: [] as THREE.Material[] };
+      const t = new THREE.TextureLoader().load(`/api/design?id=${design.imageId}`, () => {
+        // The plain color shows until the picture is here, and stays if it never arrives.
+        for (const m of entry.materials) if (m instanceof THREE.MeshStandardMaterial) { m.map = t; m.color.set(m.userData.tint); m.needsUpdate = true; }
+        if (design.use === "swatch") {
+          const { width, height } = t.image as { width: number; height: number };
+          t.repeat.set(1 / (design.inches ?? 12), width / height / (design.inches ?? 12));
+        }
+        loaded();
+      });
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = anisotropy;
+      if (design.use === "swatch") t.wrapS = t.wrapT = THREE.MirroredRepeatWrapping;
+      entry.texture = t;
+      pictures.set(id, (p = entry));
+    }
+    const { roughness, metalness = 0 } = SURFACES[surface];
+    const m = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    m.userData.tint = "#ffffff";
+    if (surface.startsWith("tufts")) {
+      const level = Number(surface.slice(-1));
+      const t = texture("tufts");
+      t.channel = 1;
+      m.bumpMap = t;
+      m.bumpScale = 1.5;
+      m.userData.tint = `#${new THREE.Color("#ffffff").multiplyScalar(0.62 + level * 0.095).getHexString()}`;
+      if (level) { m.alphaMap = t; m.alphaTest = 0.16 + level * 0.17; }
+    }
+    if (p.texture.image) { m.map = p.texture; m.color.set(m.userData.tint); }
+    p.materials.push(m);
+    return m;
+  }
+
+  const paint: Palette = (surface, color, design) => {
+    if (design) {
+      const id = `${surface} ${design.use === "whole" ? "" : color} ${JSON.stringify(design)}`;
+      const known = made.get(id) ?? pictured(surface, color, design);
+      made.set(id, known);
+      return known;
+    }
     const key = `${surface} ${color}`;
     const known = made.get(key);
     if (known) return known;
@@ -148,4 +212,13 @@ export function createPalette(anisotropy: number): Palette {
     made.set(key, m);
     return m;
   };
+  const keep = (used: Set<string>) => {
+    for (const [id, p] of pictures) {
+      if (used.has(id)) continue;
+      p.texture.dispose();
+      pictures.delete(id);
+      for (const [key, m] of made) if (p.materials.includes(m)) { m.dispose(); made.delete(key); }
+    }
+  };
+  return { paint, keep };
 }

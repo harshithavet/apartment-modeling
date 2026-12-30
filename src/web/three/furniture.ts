@@ -7,11 +7,13 @@ import { block, rod, slab } from "./build.ts";
 import { buildFixture } from "./fixtures.ts";
 import type { Palette, Surface } from "./materials.ts";
 
-type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color">;
+type Piece = Pick<Item, "type" | "label" | "layer" | "width" | "depth" | "shape" | "height" | "material" | "color" | "accent" | "design">;
 
 const shade = (hex: string, by: number) => {
   const c = new THREE.Color(hex);
-  return `#${(by < 0 ? c.multiplyScalar(1 + by) : c.lerp(new THREE.Color("#ffffff"), by)).getHexString()}`;
+  // Dark colors are lightened less, so they don't turn gray.
+  const { l } = c.getHSL({ h: 0, s: 0, l: 0 });
+  return `#${(by < 0 ? c.multiplyScalar(1 + by) : c.lerp(new THREE.Color("#ffffff"), by * Math.min(1, l * 1.6))).getHexString()}`;
 };
 const split = (from: number, to: number, each: number): [number, number][] => {
   const n = Math.max(1, Math.round((to - from) / each));
@@ -29,6 +31,19 @@ const inset = (outline: Pt[], by: number): Pt[] => outline.map((p, k) => {
   return [p[0] + a[0] + b[0], p[1] + a[1] + b[1]];
 });
 
+/** A flat picture filling the piece from edge to edge, with the top of the picture at the back. */
+function flat(outline: Pt[], y: number, material: THREE.Material): THREE.Mesh {
+  const geometry = new THREE.ShapeGeometry(new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z))));
+  const at = geometry.getAttribute("position");
+  const [w, d] = [0, 1].map((k) => Math.max(...outline.map((p) => Math.abs(p[k]))));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(Array.from({ length: at.count }, (_, n) => [at.getX(n) / w / 2 + 0.5, at.getY(n) / d / 2 + 0.5]).flat(), 2));
+  geometry.setAttribute("uv1", new THREE.Float32BufferAttribute(Array.from({ length: at.count }, (_, n) => [at.getX(n), at.getY(n)]).flat(), 2));
+  geometry.rotateX(-Math.PI / 2).translate(0, y, 0);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
 /** Builds a piece centered on 0, 0 with its front toward +z, inside its width, depth and height. */
 export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
   const model = modelOf(i);
@@ -39,9 +54,10 @@ export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
   const color = colorIn3D(i);
   const kind = materialOf(i);
   const surface: Surface = kind === "wood" ? "grain" : kind;
-  const main = paint(surface, color);
-  const dark = paint("grain", "#4a3728");
-  const steel = paint("metal", "#8d9094");
+  const swatch = i.design?.use === "swatch" ? i.design : undefined;
+  const main = paint(surface, color, swatch);
+  const dark = paint(i.accent ? "painted" : "grain", i.accent ?? "#4a3728");
+  const steel = i.accent ? dark : paint("metal", "#8d9094");
   const [w, d] = [i.width / 2, i.depth / 2];
   const outline = localOutline(i);
   const plain = !i.shape || i.shape.kind === "rect";
@@ -70,7 +86,7 @@ export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
     const armTop = Math.min(24, H * 0.75);
     const arm = Math.min(6, i.width * 0.12);
     const back = Math.min(8, B * 0.22);
-    const cushion = paint(surface, shade(color, 0.06));
+    const cushion = paint(surface, shade(color, 0.06), swatch);
     const front = -d + B;
     add(slab(outline, 2, seat - 4.5, main, 0.6));
     for (const p of localParts(i)) for (const [x, z] of inset(p, 2.5)) add(rod(x, z, 0, 2.2, 1, dark));
@@ -200,6 +216,14 @@ export function buildFurniture(i: Piece, paint: Palette): THREE.Group {
     case "bookshelf": shelves(); break;
     case "chair": chair(); break;
     case "rug": {
+      if (i.design?.use === "whole") {
+        add(slab(outline, 0, H * 0.55, paint("fabric", shade(color, -0.25))));
+        const deep = /shag|plush|fluffy|sheepskin|\bfur\b/i.test(i.label);
+        add(flat(outline, H * 0.56, paint(deep ? "tufts-0" : "fabric", color, i.design)));
+        // Thin layers with gaps between the tufts, so a deep pile looks soft up close.
+        if (deep) (["tufts-1", "tufts-2", "tufts-3", "tufts-4"] as const).forEach((s, k) => add(flat(outline, H * (0.67 + 0.11 * k), paint(s, color, i.design))));
+        break;
+      }
       add(slab(outline, 0, H * 0.8, main));
       const round = i.shape?.kind === "round";
       const k = Math.max(0.6, 1 - 8 / Math.min(i.width, i.depth));

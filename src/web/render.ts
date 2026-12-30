@@ -39,6 +39,13 @@ function drawItem(i: Item, cls: string): SVGElement {
   const plain = !i.shape || i.shape.kind === "rect";
   if (!plain) body.append(el("polygon", { class: "body", points: localOutline(i).join(" "), fill }));
   else body.append(el("rect", { class: "body", x: -i.width / 2, y: -i.depth / 2, width: i.width, height: i.depth, rx: Math.min(3, i.width / 8, i.depth / 8), fill }));
+  if (i.design?.use === "whole") {
+    g.classList.add("patterned");
+    const clip = `clip-${i.id}`;
+    const edge = el("clipPath", { id: clip });
+    edge.append(plain ? el("rect", { x: -i.width / 2, y: -i.depth / 2, width: i.width, height: i.depth }) : el("polygon", { points: localOutline(i).join(" ") }));
+    body.append(edge, el("image", { href: `/api/design?id=${i.design.imageId}`, x: -i.width / 2, y: -i.depth / 2, width: i.width, height: i.depth, preserveAspectRatio: "none", "clip-path": `url(#${clip})` }));
+  }
   // A heavier line marks the front, so rotation is visible.
   const { front, label } = localMarks(i);
   if (front && i.layer === "standing") body.append(el("line", { class: "front", x1: front[0][0], y1: front[0][1], x2: front[1][0], y2: front[1][1] }));
@@ -56,7 +63,7 @@ function drawItem(i: Item, cls: string): SVGElement {
   const size = fitText(w, h);
   const dimSize = Math.min(5, (w * 0.9) / (dims.length * 0.55));
   const both = h > (size + dimSize) * 1.7 && dimSize > 2.5;
-  const ink = inkOn(fill);
+  const ink = i.design?.use === "whole" ? "#14203a" : inkOn(fill);
   const turn: Attrs = upward ? { transform: `rotate(-90 ${cx} ${cy})` } : {};
   g.append(el("text", { ...turn, x: cx, y: cy + (both ? -size * 0.1 : size * 0.35), "font-size": size, fill: ink }, i.label));
   if (both) g.append(el("text", { ...turn, class: "dims", x: cx, y: cy + dimSize * 1.2, "font-size": dimSize, fill: ink }, dims));

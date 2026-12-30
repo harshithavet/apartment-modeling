@@ -101,6 +101,21 @@ it("stores plan pictures, and only pictures", async () => {
   expect((await get("/api/plan-image?id=nope")).status).toBe(404);
 });
 
+it("stores designs for signed-in people only", async () => {
+  const send = (body: Uint8Array<ArrayBuffer>, as = cookie) => fetch(`${url}/api/design`, { method: "POST", headers: { cookie: as, "content-type": "image/jpeg" }, body });
+  const jpeg = new Uint8Array(300_000).fill(9);
+  jpeg.set([0xff, 0xd8]);
+  expect((await send(jpeg, "")).status).toBe(401);
+  expect((await send(new Uint8Array(10))).status).toBe(400);
+  expect((await send(new Uint8Array(700_000))).status).toBe(413);
+  const { id } = await (await send(jpeg)).json();
+  expect(new Uint8Array(await (await get(`/api/design?id=${id}`)).arrayBuffer())).toEqual(jpeg);
+  expect((await get("/api/plan-image?id=" + id)).status).toBe(404);
+  expect((await fetch(`${url}/api/design?id=${id}`)).status).toBe(401);
+  expect((await post("/api/product-photo", { url: "http://127.0.0.1/a.jpg" })).status).toBe(400);
+  expect((await post("/api/product-photo", { url: "https://example.com/a.jpg" }, "")).status).toBe(401);
+});
+
 it("restores a file and keeps the layout it replaced", async () => {
   expect((await post("/api/restore", { nonsense: true })).status).toBe(400);
   const res = await post("/api/restore", { ...blankLayout(), name: "Restored" });

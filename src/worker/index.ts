@@ -1,6 +1,6 @@
 import { loginPage, MIN_PASSWORD, sessionCookie, setupPage, signedIn } from "./auth.ts";
 import type { Env } from "./plan.ts";
-import { fetchPage } from "./product.ts";
+import { fetchPage, fetchPhoto } from "./product.ts";
 
 export { FloorPlan } from "./plan.ts";
 
@@ -34,6 +34,7 @@ async function readBody(req: Request, max: number): Promise<string | null> {
 
 // One stored value can hold 2 MB. The browser shrinks pictures to fit.
 const MAX_IMAGE = 1_900_000;
+const MAX_DESIGN = 600_000;
 
 async function handle(req: Request, env: Env): Promise<Response> {
   const url = new URL(req.url);
@@ -86,7 +87,19 @@ async function handle(req: Request, env: Env): Promise<Response> {
     if (!image) return json({ error: "no such picture" }, 404);
     return new Response(image as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
   }
-  if ((path === "/api/op" || path === "/api/restore" || path === "/api/product") && req.method === "POST") {
+  if (path === "/api/design" && req.method === "POST") {
+    if (req.headers.get("content-type") !== "image/jpeg") return json({ error: "expected a JPEG" }, 415);
+    const bytes = await readBytes(req, MAX_DESIGN);
+    if (!bytes) return json({ error: "too large" }, 413);
+    if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return json({ error: "expected a JPEG" }, 400);
+    return json({ id: await plan.addDesign(bytes) });
+  }
+  if (path === "/api/design") {
+    const image = await plan.design(url.searchParams.get("id") ?? "");
+    if (!image) return json({ error: "no such picture" }, 404);
+    return new Response(image as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/jpeg", "cache-control": "private, max-age=31536000, immutable" } });
+  }
+  if (["/api/op", "/api/restore", "/api/product", "/api/product-photo"].includes(path) && req.method === "POST") {
     // Requiring JSON also stops forms on other sites from posting here.
     if (!req.headers.get("content-type")?.startsWith("application/json")) return json({ error: "expected JSON" }, 415);
     const body = await readBody(req, path === "/api/restore" ? 1_000_000 : 100_000);
@@ -102,6 +115,11 @@ async function handle(req: Request, env: Env): Promise<Response> {
       if (!page.ok) return json({ error: page.error }, page.status);
       // Plain text, so a store's page can never run as part of this app.
       return new Response(page.body, { headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+    }
+    if (path === "/api/product-photo") {
+      const photo = await fetchPhoto((input as { url?: unknown } | null)?.url, (u, init) => fetch(u, init));
+      if (!photo.ok) return json({ error: photo.error }, photo.status);
+      return new Response(photo.body, { headers: { "content-type": photo.type, "cache-control": "no-store" } });
     }
     const saved = path === "/api/op" ? await plan.edit(input) : await plan.replace(input);
     return saved.ok ? json({ layout: saved.layout, id: saved.id, item: saved.item }) : json({ error: saved.error }, saved.status);

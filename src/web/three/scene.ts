@@ -57,7 +57,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
   sun.shadow.radius = 4;
   scene.add(sky, sun, sun.target);
 
-  const paint = createPalette(Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+  const { paint, keep } = createPalette(Math.min(8, renderer.capabilities.getMaxAnisotropy()), () => redraw(true));
   const ground = new THREE.Mesh(new THREE.CircleGeometry(6000, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: "#d5dee4", roughness: 1 }));
   ground.position.y = -1;
   ground.receiveShadow = true;
@@ -219,6 +219,7 @@ export function createScene(canvas: HTMLCanvasElement, host: Host): Scene {
       if (i.layer === "floor") p.group.position.y = 0.12;
       if (i.lift) p.group.position.y = i.lift;
     }
+    keep(new Set(l.furniture.flatMap((i) => (i.design ? [JSON.stringify(i.design)] : []))));
     mark(l, warned);
     if (!framed) { framed = true; frame(); }
     redraw(true);
