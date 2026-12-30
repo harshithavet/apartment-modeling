@@ -38,6 +38,7 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     const dims = f ?? s;
     input(found, "width").value = dims ? fmt(dims.width) : "";
     input(found, "depth").value = dims ? fmt(dims.depth) : "";
+    if (s?.source) input(found, "height").value = s.height && s.height <= 120 ? fmt(s.height) : "";
     shape.set(size(), f?.shape, f ? shapeNote(f) : "");
   }
 
@@ -176,9 +177,10 @@ export function createStoreImport(add: (item: Omit<Item, "id" | "x" | "y" | "rot
     if (!label) return;
     const preset = presetFor(label);
     const s = shape.get();
+    const height = input(found, "height").valueAsNumber;
     const ok = await add({
       type: preset?.type ?? "piece", label, layer: preset?.layer ?? "standing", ...size(),
-      ...(productUrl ? { url: productUrl } : {}), ...(s ? { shape: s } : {}),
+      ...(productUrl ? { url: productUrl } : {}), ...(s ? { shape: s } : {}), ...(height > 0 ? { height } : {}),
     });
     if (!ok) return;
     reset();

@@ -6,6 +6,7 @@ const id = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "use lowercase letters, digi
 const coord = z.number().min(-100_000).max(100_000);
 const size = z.number().positive().max(10_000);
 const point = z.tuple([coord, coord]);
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb");
 
 export const Room = z.strictObject({ id, name: z.string(), points: z.array(point).min(3) });
 
@@ -22,6 +23,23 @@ export const Opening = z.strictObject({
   hinge: z.enum(["start", "end"]).optional(),
   /** Side the door opens to, looking from the wall's `from` to its `to`. */
   swing: z.enum(["left", "right"]).optional(),
+  /** From the floor to the bottom of a window. */
+  sill: z.number().min(0).max(200).optional(),
+  height: z.number().min(1).max(240).optional(),
+  /** How a door opens. A plain hinged door if left out. */
+  style: z.enum(["swing", "sliding", "folding"]).optional(),
+});
+
+export const Material = z.enum(["fabric", "leather", "wood", "metal", "glass", "stone", "painted"]);
+export const Floor = z.strictObject({ kind: z.enum(["wood", "tile", "carpet", "concrete"]), color });
+
+/** Finishes for the 3D view. `areas` have a different floor, such as bathroom tile. */
+export const Look = z.strictObject({
+  ceiling: z.number().min(72).max(240),
+  wall: color,
+  trim: color,
+  floor: Floor,
+  areas: z.array(z.strictObject({ x: coord, y: coord, width: size, height: size, floor: Floor })).max(50),
 });
 
 /** `length` runs from the back edge to the front, and is the full depth if left out. */
@@ -50,10 +68,12 @@ export const Item = z.strictObject({
   rotation: z.number().min(0).lt(360),
   /** "floor" is for rugs, which other items may sit on. */
   layer: z.enum(["standing", "floor"]),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, "use #rrggbb").optional(),
+  color: color.optional(),
   /** The product page the item came from. */
   url: z.string().max(4000).regex(/^https:\/\//, "use an https link").optional(),
   shape: Shape.optional(),
+  height: z.number().min(0.1).max(120).optional(),
+  material: Material.optional(),
 });
 
 /** A piece kept for adding again later. */
@@ -82,6 +102,7 @@ export const Layout = z
     openings: z.array(Opening),
     fixtures: z.array(Item),
     furniture: z.array(Item),
+    look: Look.optional(),
     library: z.array(Piece).max(500, "My furniture is full; remove something first").optional(),
   })
   .superRefine((l, ctx) => {
@@ -140,12 +161,16 @@ export const Operation = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("remove-opening"), id: z.string() }),
   /** Swaps the picture and everything drawn on it in one step. */
   z.strictObject({ op: z.literal("set-plan"), background: Background.nullable(), walls: z.array(Wall).max(1000), openings: z.array(Opening).max(1000) }),
+  z.strictObject({ op: z.literal("set-fixtures"), fixtures: z.array(Item).max(500) }),
+  z.strictObject({ op: z.literal("set-look"), look: Look.nullable() }),
   z.strictObject({ op: z.literal("set-background"), background: Background.nullable() }),
 ]);
 
 export type Layout = z.infer<typeof Layout>;
 export type Item = z.infer<typeof Item>;
 export type Piece = z.infer<typeof Piece>;
+export type Material = z.infer<typeof Material>;
+export type Look = z.infer<typeof Look>;
 export type Shape = z.infer<typeof Shape>;
 export type Wall = z.infer<typeof Wall>;
 export type Background = z.infer<typeof Background>;

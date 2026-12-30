@@ -2,11 +2,14 @@ import { bounds, collide, parts, warnings } from "../core/geometry.ts";
 import { colorOf, PRESETS } from "../core/presets.ts";
 import type { Item, Layout, Operation, Piece } from "../core/schema.ts";
 import { same } from "../core/shape.ts";
+import { colorIn3D, heightOf, materialOf } from "../core/solid.ts";
 import { round, snap } from "./drag.ts";
+import { createFinishes } from "./finishes.ts";
 import { createPlanner } from "./planner.ts";
 import { fmt, renderBackdrop, renderItems, renderSizes, renderStructure } from "./render.ts";
 import { createShapeEditor } from "./shape.ts";
 import { createStoreImport } from "./store.ts";
+import type { Scene } from "./three/scene.ts";
 
 type Changes = Partial<Omit<Item, "id">>;
 type NewItem = Extract<Operation, { op: "add" }>["item"];
@@ -31,6 +34,8 @@ let pending = 0;
 let queue: Promise<unknown> = Promise.resolve();
 /** Each entry is the operations that reverse one edit. */
 const undo: Operation[][] = [];
+let in3D = false;
+let scene: Scene | null = null;
 
 // ---------- view ----------
 const view = { x: -24, y: -24, scale: 2.5 }; // scale is pixels per inch
@@ -100,9 +105,14 @@ function draw() {
   renderSizes($("#sizes"), layout, showSizes.checked);
   renderItems($("#items"), layout, selected, found);
 
+  if (in3D) {
+    scene?.update(layout, selected, new Set(found.flatMap((w) => w.ids)));
+    finishes.draw();
+  }
+
   $("#name").textContent = layout.name;
   $("#count").textContent = layout.furniture.length === 1 ? "1 piece" : `${layout.furniture.length} pieces`;
-  $("#empty").hidden = planner.active() || !!layout.background || layout.furniture.length + layout.rooms.length + layout.walls.length > 0;
+  $("#empty").hidden = in3D || planner.active() || !!layout.background || layout.furniture.length + layout.rooms.length + layout.walls.length > 0;
   $<HTMLButtonElement>("#undo").disabled = undo.length === 0;
 
   $("#warnings").hidden = found.length === 0;
@@ -123,7 +133,7 @@ function draw() {
   if (item) {
     const switched = inspector.dataset.id !== item.id;
     inspector.dataset.id = item.id;
-    const values = { label: item.label, width: fmt(item.width), depth: fmt(item.depth), x: fmt(item.x), y: fmt(item.y), rotation: fmt(item.rotation), color: colorOf(item) };
+    const values = { label: item.label, width: fmt(item.width), depth: fmt(item.depth), x: fmt(item.x), y: fmt(item.y), rotation: fmt(item.rotation), color: in3D ? colorIn3D(item) : colorOf(item), height: fmt(heightOf(item)), material: materialOf(item) };
     for (const [k, v] of Object.entries(values)) {
       const input = field(inspector, k);
       // Never overwrite what someone is typing.
@@ -234,6 +244,8 @@ async function change(before: Item, changes: Changes) {
     // An item without its own color goes back to its type's default color.
     if ("color" in old) old.color ??= colorOf(before);
     if ("shape" in old) old.shape ??= { kind: "rect" };
+    if ("height" in old) old.height ??= heightOf(before);
+    if ("material" in old) old.material ??= materialOf(before);
     undo.push([{ op: "update", id: before.id, changes: old, expected: next }]);
     draw();
   }
@@ -241,7 +253,8 @@ async function change(before: Item, changes: Changes) {
 
 async function add(item: Omit<NewItem, "x" | "y">): Promise<boolean> {
   if (!layout) return false;
-  const c = { x: view.x + svg.clientWidth / view.scale / 2, y: view.y + svg.clientHeight / view.scale / 2 };
+  const [mx, my] = in3D && scene ? scene.middle() : [NaN, NaN];
+  const c = in3D && scene ? { x: mx, y: my } : { x: view.x + svg.clientWidth / view.scale / 2, y: view.y + svg.clientHeight / view.scale / 2 };
   const base = { rotation: 0, layer: "standing" as const, ...item };
   const place = (dx: number, dy: number) => ({
     ...base,
@@ -297,7 +310,7 @@ const planner = createPlanner({
   redraw: draw,
   fit,
   toast,
-  opened: () => { selected = null; },
+  opened: () => { selected = null; if (in3D) void show3D(false); },
   async save(op, reverse) {
     const saved = await send(op);
     if (!saved) return null;
@@ -307,11 +320,41 @@ const planner = createPlanner({
   },
 });
 
+const finishes = createFinishes($<HTMLFormElement>("#finishes"), () => layout, async (op, reverse) => {
+  const saved = await send(op);
+  if (!saved) return null;
+  undo.push(reverse());
+  draw();
+  return "";
+});
+
 const rotate = (item: Item, by: number) => change({ ...item }, { rotation: (item.rotation + by + 360) % 360 });
 
 // ---------- pointer ----------
 const at = (e: PointerEvent): [number, number] => { const p = toPlan(e); return [p.x, p.y]; };
 const idAt = (e: Event) => (e.target as Element).closest?.(".item:not(.fixture)")?.getAttribute("data-id") ?? null;
+
+/** Moves or turns the piece being dragged. Snaps to things within `reach` inches. */
+function dragTo(to: { x: number; y: number } | { rotation: number }, reach: number) {
+  const item = drag && find(drag.id);
+  if (!drag || !item) return;
+  drag.moved = true;
+  if ("rotation" in to) item.rotation = to.rotation;
+  else {
+    Object.assign(item, { x: round(to.x), y: round(to.y) });
+    if (reach) Object.assign(item, snap(layout!, item, reach));
+  }
+  draw();
+}
+
+function endDrag() {
+  if (!drag) return;
+  const { id, start, moved } = drag;
+  const item = find(id);
+  drag = null;
+  if (item && moved) void change(start, { x: item.x, y: item.y, rotation: item.rotation });
+  else sync();
+}
 
 svg.addEventListener("pointerdown", (e) => {
   if (e.button !== 0 || drag || pan) return;
@@ -335,14 +378,9 @@ svg.addEventListener("pointermove", (e) => {
     const item = find(drag.id);
     if (!item) return;
     const p = toPlan(e);
-    const x = round(p.x + drag.dx);
-    const y = round(p.y + drag.dy);
     // Ignore the jitter of a click.
-    if (!drag.moved && Math.hypot(x - drag.start.x, y - drag.start.y) * view.scale < 3) return;
-    drag.moved = true;
-    Object.assign(item, { x, y });
-    if (!e.altKey) Object.assign(item, snap(layout!, item, 8 / view.scale));
-    draw();
+    if (!drag.moved && Math.hypot(p.x + drag.dx - drag.start.x, p.y + drag.dy - drag.start.y) * view.scale < 3) return;
+    dragTo({ x: p.x + drag.dx, y: p.y + drag.dy }, e.altKey ? 0 : 8 / view.scale);
   } else if (pan) {
     if (Math.hypot(e.clientX - pan.x, e.clientY - pan.y) > 3) pan.moved = true;
     view.x = pan.left - (e.clientX - pan.x) / view.scale;
@@ -353,13 +391,8 @@ svg.addEventListener("pointermove", (e) => {
 
 svg.addEventListener("pointerup", (e) => {
   if (e.pointerId !== (drag ?? pan)?.pointer) return;
-  if (drag) {
-    const { id, start, moved } = drag;
-    const item = find(id);
-    drag = null;
-    if (item && moved) void change(start, { x: item.x, y: item.y });
-    else sync();
-  } else if (pan) {
+  if (drag) endDrag();
+  else if (pan) {
     const { moved } = pan;
     pan = null;
     // In the floor plan editor, a tap draws and a drag still pans.
@@ -414,9 +447,61 @@ $("#save-piece").onclick = async () => {
 $("#rotate").onclick = () => { const i = find(selected); if (i) void rotate(i, 90); };
 $("#remove").onclick = () => { const i = find(selected); if (i) void remove(i); };
 $("#undo").onclick = () => void undoLast();
-$("#zoom-in").onclick = () => zoom(1.25);
-$("#zoom-out").onclick = () => zoom(0.8);
-$("#fit").onclick = fit;
+$("#zoom-in").onclick = () => (in3D ? scene?.zoom(1.25) : zoom(1.25));
+$("#zoom-out").onclick = () => (in3D ? scene?.zoom(0.8) : zoom(0.8));
+$("#fit").onclick = () => {
+  if (!in3D) return fit();
+  scene?.frame();
+  showEye(false);
+};
+
+// ---------- 3D ----------
+const button3D = $<HTMLButtonElement>("#view-3d");
+const eyeButton = $<HTMLButtonElement>("#eye");
+const showEye = (inside: boolean) => {
+  eyeButton.textContent = inside ? "View from above" : "Stand inside";
+  $("#help-3d").textContent = inside
+    ? "Drag to look around. Tap the floor to walk there."
+    : "Drag a piece to move it, or its round handle to turn it. Drag anywhere else to look around.";
+};
+eyeButton.onclick = () => { if (scene) showEye(scene.toggleEye()); };
+
+button3D.onclick = () => void show3D(!in3D);
+async function show3D(on: boolean) {
+  if (on && !scene) {
+    button3D.disabled = true;
+    try {
+      const { createScene } = await import("./three/scene.ts");
+      scene = createScene($<HTMLCanvasElement>("#space"), {
+        select: (id) => { selected = id; draw(); },
+        grab(id) {
+          const item = find(id);
+          if (!item) return;
+          selected = id;
+          drag = { pointer: -1, id, start: { ...item }, dx: 0, dy: 0, moved: false };
+          draw();
+        },
+        drag: (to, free) => dragTo(to, free ? 0 : 5),
+        drop: endDrag,
+      });
+      showEye(false);
+    } catch (e) {
+      console.warn(e);
+      toast(navigator.onLine ? "This browser can't show 3D. Try another one, or turn on hardware acceleration in its settings." : "3D couldn't load. Check your connection.");
+      return;
+    } finally {
+      button3D.disabled = false;
+    }
+  }
+  in3D = on;
+  if (in3D && planner.active()) $("#plan-done").click();
+  document.body.classList.toggle("in-3d", in3D);
+  button3D.textContent = in3D ? "2D" : "3D";
+  button3D.setAttribute("aria-label", in3D ? "Show the flat plan" : "Show in 3D");
+  for (const id of ["#space", "#finishes", "#tools-3d"]) $(id).hidden = !in3D;
+  scene?.show(in3D);
+  draw();
+}
 
 // ---------- saved copies ----------
 const copies = $<HTMLDetailsElement>("#copies");

@@ -101,6 +101,13 @@ function change(l: Layout, op: Operation): { id?: string; item?: Item } {
     case "remove-opening":
       l.openings.splice(l.openings.indexOf(must(l.openings, op.id)), 1);
       return { id: op.id };
+    case "set-fixtures":
+      l.fixtures = op.fixtures;
+      return {};
+    case "set-look":
+      if (op.look) l.look = op.look;
+      else delete l.look;
+      return {};
     case "set-plan":
       l.walls = op.walls;
       l.openings = op.openings;

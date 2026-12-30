@@ -12,6 +12,7 @@
   <h1 id="name">Floor plan</h1>
   <span id="count"></span>
   <div class="tools">
+    <button id="view-3d" aria-label="Show in 3D">3D</button>
     <button id="undo" disabled>Undo</button>
     <button id="zoom-out" aria-label="Zoom out">−</button>
     <button id="zoom-in" aria-label="Zoom in">+</button>
@@ -93,6 +94,7 @@
           <label>Width (in) <input name="width" type="number" min="0.25" step="any" list="loose" required></label>
           <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" list="loose" required></label>
         </div>
+        <label>Height (in), if known <input name="height" type="number" min="0.1" max="120" step="any" list="loose"></label>
         <div id="found-shape"></div>
         <datalist id="loose"></datalist>
         <button class="primary">Add to plan</button>
@@ -123,11 +125,26 @@
       <g id="items"></g>
       <g id="overlay"></g>
     </svg>
+    <canvas id="space" aria-label="Apartment in 3D" hidden></canvas>
+    <div id="tools-3d" hidden><button id="eye">Stand inside</button><p id="help-3d"></p></div>
     <p id="empty" hidden>Blank canvas. Add your floor plan, or pick a piece from the list.</p>
     <div id="scale"><span id="scale-text"></span><i id="scale-bar"></i></div>
     <p id="toast" role="status" hidden></p>
   </section>
   <aside id="side">
+    <form id="finishes" hidden>
+      <h2>Finishes</h2>
+      <div class="row">
+        <label>Walls <input name="wall" type="color"></label>
+        <label>Trim and doors <input name="trim" type="color"></label>
+      </div>
+      <div class="row">
+        <label>Floor <select name="kind"><option value="wood">Wood</option><option value="tile">Tile</option><option value="carpet">Carpet</option><option value="concrete">Concrete</option></select></label>
+        <label>Floor color <input name="floor" type="color"></label>
+      </div>
+      <label>Ceiling height (in) <input name="ceiling" type="number" min="72" max="240" step="any" required></label>
+      <p id="assumed">These are placeholders. The ceiling is assumed to be 9 ft (108 in).</p>
+    </form>
     <form id="inspector" hidden>
       <h2>Selected piece</h2>
       <label>Name <input name="label" required maxlength="80"></label>
@@ -136,6 +153,10 @@
         <label>Depth (in) <input name="depth" type="number" min="0.25" step="any" required></label>
       </div>
       <div id="item-shape"></div>
+      <div class="row">
+        <label>Height (in) <input name="height" type="number" min="0.1" max="120" step="any" required></label>
+        <label>Material <select name="material"><option value="fabric">Fabric</option><option value="leather">Leather</option><option value="wood">Wood</option><option value="metal">Metal</option><option value="glass">Glass</option><option value="stone">Stone</option><option value="painted">Painted</option></select></label>
+      </div>
       <div class="row">
         <label>Center X (in) <input name="x" type="number" step="any" required></label>
         <label>Center Y (in) <input name="y" type="number" step="any" required></label>

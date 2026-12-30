@@ -39,6 +39,17 @@ The app tries to read any store link; there is no list of allowed stores. Some s
 
 When a page lists each piece of a sectional or desk, the shape is worked out from those. Otherwise the inner sizes are typical ones, marked as estimated.
 
+## See it in 3D
+
+Press **3D** at the top. It is the same apartment, so anything you move shows up in the flat plan too.
+
+- Drag a piece to move it, or its round handle to turn it. Drag anywhere else to look around, and scroll or pinch to zoom.
+- **Stand inside** puts you at eye level. Drag to look around and tap the floor to walk.
+- **Finishes** changes the wall color, trim, floor and ceiling height. Until you set them, they are placeholders, and the ceiling is assumed to be 9 ft.
+- Select a piece to set its height and material. Pieces from a store use the store's height when it is given; others use a typical one.
+
+Pieces match the size, shape and color, not the exact product.
+
 ## Run locally
 
 Needs Node 22 or newer.

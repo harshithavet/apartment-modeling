@@ -83,6 +83,11 @@ dl { margin: 8px 0 0; font-size: 12px; } dt { font-weight: 600; } dd { margin: 0
 .room { fill: #fff; } .room-name { fill: var(--soft); }
 .wall { fill: var(--ink); } .window { fill: #7cc7ee; }
 .door { fill: rgb(240 168 48 / .16); stroke: #c07d10; stroke-width: 1; vector-effect: non-scaling-stroke; }
+#space { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
+.in-3d #plan, .in-3d #scale { visibility: hidden; }
+#tools-3d { position: absolute; left: 14px; right: 14px; bottom: 12px; display: flex; align-items: center; gap: 10px; pointer-events: none; }
+#tools-3d button { pointer-events: auto; flex: none; } #tools-3d p { margin: 0; padding: 5px 9px; font-size: 12px; background: rgb(255 255 255 / .85); border-radius: 5px; }
+#assumed { margin: 0; font-size: 12px; color: var(--soft); }
 #empty { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; max-width: 80%; padding: 12px 18px; background: #fff; border-radius: 8px; pointer-events: none; font-size: 15px; }
 #scale { position: absolute; left: 14px; bottom: 12px; padding: 4px 8px 8px; background: rgb(255 255 255 / .9); border-radius: 5px; font-size: 12px; pointer-events: none; }
 #scale-bar { display: block; height: 6px; border: 2px solid var(--ink); border-top: 0; }

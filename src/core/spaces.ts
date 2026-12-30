@@ -8,12 +8,9 @@ export type Space = { x: number; y: number; width: number; height: number };
 const NARROW = 34;
 const SMALL = 15 * 144;
 
-/**
- * The clear wall-to-wall rectangle in each room. Rooms joined by an open gap
- * are told apart by taking the largest rectangle, then the next largest.
- */
-export function spaces(l: Pick<Layout, "walls" | "openings">): Space[] {
-  if (l.walls.length < 3) return [];
+/** Draws the walls on a grid, with doors and windows closed. */
+function wallGrid(l: Pick<Layout, "walls" | "openings">) {
+  if (l.walls.length < 3) return null;
   // Doors and windows count as closed, so whole walls are used.
   const slabs = l.walls.flatMap((w) => [wallSlab(w, -0.6, axis(w).length + 0.6), ...wallCorners({ ...l, walls: l.walls } as Layout, w)]);
   const all = slabs.flat();
@@ -38,6 +35,45 @@ export function spaces(l: Pick<Layout, "walls" | "openings">): Space[] {
       if (box ? p[0] > Math.min(...sx) - slack && p[0] < Math.max(...sx) + slack && p[1] > Math.min(...sy) - slack && p[1] < Math.max(...sy) + slack : inside(p, s)) grid.on[y * w + x] = 1;
     }
   }
+  return { grid, cell, x0, y0, at, ...areas(grid, 0) };
+}
+
+/** Everything inside the outer walls, walls included, as a few rectangles. Empty if the walls don't close. */
+export function footprint(l: Pick<Layout, "walls" | "openings">): Space[] {
+  const g = wallGrid(l);
+  if (!g || g.boxes.length < 2) return [];
+  const { w, h } = g.grid;
+  // One cell in from the outside, so the floor never pokes out past a wall.
+  const outside = (x: number, y: number) => x < 0 || y < 0 || x >= w || y >= h || g.labels[y * w + x] === g.labels[0];
+  const inner = (x: number, y: number) => !outside(x, y) && !outside(x - 1, y) && !outside(x + 1, y) && !outside(x, y - 1) && !outside(x, y + 1);
+  const out: Space[] = [];
+  let open: { x0: number; x1: number; y0: number }[] = [];
+  for (let y = 0; y <= h; y++) {
+    const runs: { x0: number; x1: number }[] = [];
+    for (let x = 0; y < h && x < w; x++) {
+      if (!inner(x, y)) continue;
+      const x0 = x;
+      while (inner(x, y)) x++;
+      runs.push({ x0, x1: x });
+    }
+    const next: typeof open = [];
+    for (const r of runs) next.push(open.find((o) => o.x0 === r.x0 && o.x1 === r.x1) ?? { ...r, y0: y });
+    for (const o of open) if (!next.includes(o)) {
+      out.push({ x: g.at(o.x0 - 0.5, g.x0), y: g.at(o.y0 - 0.5, g.y0), width: (o.x1 - o.x0) * g.cell, height: (y - o.y0) * g.cell });
+    }
+    open = next;
+  }
+  return out;
+}
+
+/**
+ * The clear wall-to-wall rectangle in each room. Rooms joined by an open gap
+ * are told apart by taking the largest rectangle, then the next largest.
+ */
+export function spaces(l: Pick<Layout, "walls" | "openings">): Space[] {
+  const g = wallGrid(l);
+  if (!g) return [];
+  const { grid: { w }, cell, x0, y0, at, labels, boxes } = g;
 
   // Lines up a side with the wall face beside it, so the grid adds no rounding.
   const faces = { x: [] as [number, number, number][], y: [] as [number, number, number][] };
@@ -50,7 +86,6 @@ export function spaces(l: Pick<Layout, "walls" | "openings">): Space[] {
     return close[0]?.[0] ?? v;
   };
 
-  const { labels, boxes } = areas(grid, 0);
   const out: Space[] = [];
   boxes.forEach((b, n) => {
     if (n === labels[0] || b.size * cell * cell < SMALL) return;
